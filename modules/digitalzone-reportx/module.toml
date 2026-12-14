@@ -16,6 +16,8 @@ working_dir = "drive_c/ProgramData/DAMON/REPORTX"
 [bridge]
 protocol = "digitalzone-sso"
 default_port = 65432
+ports = [65432, 65433]
+paths = ["/SSO_ETC", "/SSO"]
 sso_etc_status = 401
 allowed_schemes = ["dzreportx"]
 

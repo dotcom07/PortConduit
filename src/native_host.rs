@@ -1,6 +1,8 @@
 use crate::{
     bridge::{BridgeConfig, dispatch_bridge_request},
-    paths::home_dir,
+    manifest::ModuleManifest,
+    paths::{default_prefix_for, home_dir},
+    runtime::WineRuntime,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,6 +15,100 @@ use std::{
 
 pub const NATIVE_HOST_NAME: &str = "org.portconduit.bridge";
 
+#[derive(Debug, Clone)]
+pub struct NativeRoute {
+    pub module: ModuleManifest,
+    pub prefix: PathBuf,
+    pub port: u16,
+    pub sso_etc_code: u16,
+}
+
+impl NativeRoute {
+    pub fn target_ready(&self) -> bool {
+        self.module.is_installed(&self.prefix)
+    }
+
+    pub fn matches_url(&self, url: &str) -> bool {
+        self.module
+            .bridge
+            .as_ref()
+            .is_some_and(|b| b.matches_url(url))
+    }
+
+    pub fn to_rule_json(&self) -> Value {
+        let bridge = self.module.bridge.as_ref();
+        let ports = bridge
+            .map(|b| b.effective_ports())
+            .unwrap_or_else(|| vec![self.port]);
+        let hosts = bridge
+            .map(|b| b.effective_hosts())
+            .unwrap_or_else(|| vec!["127.0.0.1".into(), "localhost".into()]);
+        let paths = bridge
+            .map(|b| b.effective_paths())
+            .unwrap_or_else(|| vec!["/".into()]);
+        let protocol = bridge
+            .map(|b| b.protocol.as_str())
+            .unwrap_or("generic-http");
+
+        json!({
+            "id": self.module.id,
+            "name": self.module.name,
+            "installed": self.target_ready(),
+            "installer_filename": self.module.installer.as_ref().map(|i| i.filename.as_str()),
+            "protocol": protocol,
+            "default_port": self.port,
+            "hosts": hosts,
+            "ports": ports,
+            "paths": paths,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeHostRouter {
+    pub runtime: Option<WineRuntime>,
+    pub state_dir: PathBuf,
+    pub routes: Vec<NativeRoute>,
+    pub debug: bool,
+}
+
+impl NativeHostRouter {
+    /// Builds a router from all discovered bridge-enabled modules.
+    pub fn from_modules(
+        modules: Vec<ModuleManifest>,
+        runtime: Option<WineRuntime>,
+        state_dir: PathBuf,
+        prefix_override: Option<&Path>,
+        debug: bool,
+    ) -> Self {
+        let mut routes = Vec::new();
+        for module in modules {
+            let Some(bridge) = &module.bridge else {
+                continue;
+            };
+            let prefix = prefix_override
+                .map(PathBuf::from)
+                .unwrap_or_else(|| default_prefix_for(&module.id));
+            routes.push(NativeRoute {
+                port: bridge.default_port,
+                sso_etc_code: bridge.sso_etc_status,
+                prefix,
+                module,
+            });
+        }
+        Self {
+            runtime,
+            state_dir,
+            routes,
+            debug,
+        }
+    }
+
+    pub fn rule_list_json(&self) -> Vec<Value> {
+        self.routes.iter().map(NativeRoute::to_rule_json).collect()
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct NativeRequest {
     #[serde(rename = "type")]
@@ -21,6 +117,8 @@ struct NativeRequest {
     url: Option<String>,
     #[serde(default)]
     method: Option<String>,
+    #[serde(default)]
+    module: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,7 +160,7 @@ pub fn write_frame<W: Write>(writer: &mut W, payload: &[u8]) -> io::Result<()> {
     writer.flush()
 }
 
-pub fn handle_native_payload(cfg: &BridgeConfig, raw: &[u8]) -> Value {
+pub fn handle_native_payload(router: &NativeHostRouter, raw: &[u8]) -> Value {
     let req: NativeRequest = match serde_json::from_slice(raw) {
         Ok(r) => r,
         Err(e) => {
@@ -75,14 +173,35 @@ pub fn handle_native_payload(cfg: &BridgeConfig, raw: &[u8]) -> Value {
     };
 
     match req.req_type.as_str() {
-        "PORTCONDUIT_HEALTH" => {
-            let ready = cfg.target_ready();
+        "PORTCONDUIT_RULES" => {
             json!({
-                "running": ready,
+                "ok": true,
                 "mode": "native",
-                "module": cfg.module.id,
-                "status": if ready { 200 } else { 503 },
-                "body": if ready { "ok" } else { "module not set up" },
+                "wine_installed": router.runtime.is_some(),
+                "rules": router.rule_list_json(),
+            })
+        }
+        "PORTCONDUIT_HEALTH" => {
+            let rules = router.rule_list_json();
+            let wine_ok = router.runtime.is_some();
+            let any_module_ready = router.routes.iter().any(NativeRoute::target_ready);
+            let running = wine_ok && any_module_ready;
+            let body = if !wine_ok {
+                "wine runtime not installed"
+            } else if !any_module_ready {
+                "no bridge modules installed yet"
+            } else {
+                "ok"
+            };
+            json!({
+                "running": running,
+                "host_connected": true,
+                "wine_installed": wine_ok,
+                "mode": "native",
+                "status": if running { 200 } else { 503 },
+                "body": body,
+                "modules": rules,
+                "rules": router.rule_list_json(),
             })
         }
         "PORTCONDUIT_BRIDGE_FETCH" => {
@@ -93,26 +212,71 @@ pub fn handle_native_payload(cfg: &BridgeConfig, raw: &[u8]) -> Value {
                     "error": "Missing url field",
                 });
             };
-            // If the user has not installed the module's EXE yet, report unreachable so the
-            // portal naturally triggers its normal installer download flow into ~/Downloads/.
-            if !cfg.target_ready() {
+
+            let route = if let Some(explicit_id) = req.module.as_deref() {
+                router.routes.iter().find(|r| r.module.id == explicit_id)
+            } else {
+                router.routes.iter().find(|r| r.matches_url(url))
+            };
+
+            let Some(route) = route else {
                 return json!({
                     "ok": false,
                     "mode": "native",
+                    "status": 404,
+                    "statusText": "Not Found",
+                    "body": "",
+                    "headers": {},
+                    "error": format!("No PortConduit module matches URL: {url}"),
+                });
+            };
+
+            // If Wine or the matched module's EXE is not installed yet, report unreachable
+            // so the portal naturally triggers its normal installer download flow.
+            let Some(runtime) = router.runtime.clone() else {
+                return json!({
+                    "ok": false,
+                    "mode": "native",
+                    "module": route.module.id,
                     "status": 0,
                     "statusText": "",
                     "body": "",
                     "headers": {},
-                    "error": format!("Module `{}` is not installed yet.", cfg.module.id),
+                    "error": "Wine runtime is not installed yet.",
+                });
+            };
+            if !route.target_ready() {
+                return json!({
+                    "ok": false,
+                    "mode": "native",
+                    "module": route.module.id,
+                    "status": 0,
+                    "statusText": "",
+                    "body": "",
+                    "headers": {},
+                    "error": format!("Module `{}` is not installed yet.", route.module.id),
                 });
             }
+
+            let cfg = BridgeConfig {
+                host: "127.0.0.1".into(),
+                port: route.port,
+                runtime,
+                prefix: route.prefix.clone(),
+                state_dir: router.state_dir.clone(),
+                module: route.module.clone(),
+                sso_etc_code: route.sso_etc_code,
+                debug: router.debug,
+            };
+
             let method = req.method.as_deref().unwrap_or("GET");
-            let resp = dispatch_bridge_request(cfg, method, url);
+            let resp = dispatch_bridge_request(&cfg, method, url);
             let mut headers = HashMap::new();
             headers.insert("content-type", "text/plain; charset=utf-8");
             json!({
                 "ok": true,
                 "mode": "native",
+                "module": route.module.id,
                 "status": resp.status,
                 "statusText": resp.status_text,
                 "body": resp.body,
@@ -128,7 +292,7 @@ pub fn handle_native_payload(cfg: &BridgeConfig, raw: &[u8]) -> Value {
 }
 
 /// Runs the Chrome Native Messaging stdio loop (`portconduit native-host`).
-pub fn run_native_host(cfg: &BridgeConfig) -> Result<(), String> {
+pub fn run_native_host(router: &NativeHostRouter) -> Result<(), String> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut reader = stdin.lock();
@@ -140,7 +304,7 @@ pub fn run_native_host(cfg: &BridgeConfig) -> Result<(), String> {
         else {
             break;
         };
-        let reply = handle_native_payload(cfg, &frame);
+        let reply = handle_native_payload(router, &frame);
         let bytes = serde_json::to_vec(&reply)
             .map_err(|e| format!("Failed serializing native reply: {e}"))?;
         write_frame(&mut writer, &bytes)
@@ -249,23 +413,57 @@ pub fn uninstall_native_host(state_dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{manifest::load_module, runtime::WineRuntime};
+    use crate::manifest::parse_manifest;
     use std::io::Cursor;
 
     #[test]
-    fn native_framing_reports_not_installed_until_exe_exists() {
-        let cfg = BridgeConfig {
-            host: "127.0.0.1".into(),
-            port: 65432,
-            runtime: WineRuntime::from_wine_bin(PathBuf::from("/nonexistent/wine")),
-            prefix: PathBuf::from("/nonexistent/prefix"),
-            state_dir: PathBuf::from("/nonexistent/state"),
-            module: load_module("digitalzone-reportx", None).unwrap(),
-            sso_etc_code: 401,
-            debug: false,
-        };
+    fn native_framing_and_multi_module_rules_work_without_installed_exe() {
+        let m1 = parse_manifest(
+            r#"
+id = "digitalzone-reportx"
+name = "DigitalZone ICT_REPORTX"
+[app]
+executable = "drive_c/REPORTX/REPORTX.exe"
+[bridge]
+protocol = "digitalzone-sso"
+default_port = 65432
+ports = [65432, 65433]
+paths = ["/SSO_ETC", "/SSO"]
+allowed_schemes = ["dzreportx"]
+"#,
+        )
+        .unwrap();
+        let m2 = parse_manifest(
+            r#"
+id = "example-helper"
+name = "Example Helper"
+[app]
+executable = "drive_c/Example/Helper.exe"
+[bridge]
+protocol = "digitalzone-sso"
+default_port = 51234
+ports = [51234]
+paths = ["/PING"]
+"#,
+        )
+        .unwrap();
 
-        let req = br#"{"type":"PORTCONDUIT_BRIDGE_FETCH","url":"http://127.0.0.1:65432/SSO_ETC","method":"GET"}"#;
+        let router = NativeHostRouter::from_modules(
+            vec![m1, m2],
+            Some(WineRuntime::from_wine_bin(PathBuf::from(
+                "/nonexistent/wine",
+            ))),
+            PathBuf::from("/nonexistent/state"),
+            Some(Path::new("/nonexistent/prefix")),
+            false,
+        );
+
+        let rules_req = br#"{"type":"PORTCONDUIT_RULES"}"#;
+        let rules_reply = handle_native_payload(&router, rules_req);
+        assert_eq!(rules_reply["ok"], true);
+        assert_eq!(rules_reply["rules"].as_array().unwrap().len(), 2);
+
+        let req = br#"{"type":"PORTCONDUIT_BRIDGE_FETCH","url":"http://127.0.0.1:65433/SSO_ETC","method":"GET"}"#;
         let mut wire = Vec::new();
         write_frame(&mut wire, req).unwrap();
 
@@ -273,11 +471,15 @@ mod tests {
         let decoded = read_frame(&mut reader).unwrap().unwrap();
         assert_eq!(decoded, req);
 
-        // When target EXE is not installed yet, native host reports ok=false/status=0
-        // so the web portal triggers its normal installer download for the user.
-        let reply = handle_native_payload(&cfg, &decoded);
+        // Matched digitalzone-reportx by port 65433 + /SSO_ETC, and reported not installed yet.
+        let reply = handle_native_payload(&router, &decoded);
         assert_eq!(reply["ok"], false);
         assert_eq!(reply["status"], 0);
-        assert_eq!(reply["mode"], "native");
+        assert_eq!(reply["module"], "digitalzone-reportx");
+
+        // Unmatched port returns 404
+        let bad = br#"{"type":"PORTCONDUIT_BRIDGE_FETCH","url":"http://127.0.0.1:9999/OTHER","method":"GET"}"#;
+        let bad_reply = handle_native_payload(&router, bad);
+        assert_eq!(bad_reply["status"], 404);
     }
 }

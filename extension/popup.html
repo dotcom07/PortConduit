@@ -6,7 +6,7 @@
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      width: 320px;
+      width: 340px;
       margin: 0;
       padding: 14px;
       color: #1f2328;
@@ -27,6 +27,7 @@
       display: inline-block;
     }
     .dot.ok { background: #16a34a; }
+    .dot.warn { background: #d97706; }
     .dot.err { background: #dc2626; }
     .card {
       border: 1px solid #d0d7de;
@@ -39,9 +40,31 @@
     .row {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       margin-top: 4px;
+      gap: 8px;
     }
     .muted { color: #57606a; }
+    .modules {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #d0d7de;
+    }
+    .mod-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      margin-top: 4px;
+    }
+    .badge {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .badge.ok { background: #dcfce7; color: #166534; }
+    .badge.pending { background: #fef3c7; color: #92400e; }
     code {
       display: block;
       margin-top: 6px;
@@ -71,13 +94,14 @@
   <div class="card">
     <div id="status-text">Checking PortConduit host...</div>
     <div class="row"><span class="muted">Transport</span><span id="mode">-</span></div>
-    <div class="row"><span class="muted">Probes (/SSO_ETC)</span><span id="probes">0</span></div>
-    <div class="row"><span class="muted">Launches (/SSO)</span><span id="launches">0</span></div>
+    <div class="row"><span class="muted">Routed Requests</span><span id="requests">0</span></div>
+    <div id="modules-section" class="modules" style="display:none">
+      <div class="muted" style="font-weight:600">Bridge Modules</div>
+      <div id="modules-list"></div>
+    </div>
     <div id="help" style="display:none">
-      <div class="muted" style="margin-top:8px">Register Native Messaging (no background server):</div>
+      <div id="help-label" class="muted" style="margin-top:8px">Register Native Messaging (no background server):</div>
       <code id="native-cmd">portconduit native-host install --extension-id ...</code>
-      <div class="muted" style="margin-top:8px">Or run the HTTP fallback server:</div>
-      <code>portconduit serve</code>
     </div>
   </div>
   <button id="refresh">Refresh Status</button>

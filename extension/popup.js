@@ -1,50 +1,91 @@
+function renderModules(modules) {
+  const section = document.getElementById("modules-section");
+  const list = document.getElementById("modules-list");
+  list.textContent = "";
+
+  if (!Array.isArray(modules) || modules.length === 0) {
+    section.style.display = "none";
+    return;
+  }
+
+  section.style.display = "block";
+  for (const mod of modules) {
+    const row = document.createElement("div");
+    row.className = "mod-item";
+
+    const name = document.createElement("span");
+    const ports = Array.isArray(mod.ports) ? mod.ports.join(",") : String(mod.default_port || "");
+    name.textContent = `${mod.name || mod.id} (:${ports})`;
+
+    const badge = document.createElement("span");
+    const installed = Boolean(mod.installed);
+    badge.className = `badge ${installed ? "ok" : "pending"}`;
+    badge.textContent = installed ? "Ready" : "Setup Needed";
+
+    row.appendChild(name);
+    row.appendChild(badge);
+    list.appendChild(row);
+  }
+}
+
 function updateStatus() {
   const dot = document.getElementById("dot");
   const statusText = document.getElementById("status-text");
   const modeEl = document.getElementById("mode");
-  const probes = document.getElementById("probes");
-  const launches = document.getElementById("launches");
+  const requestsEl = document.getElementById("requests");
   const help = document.getElementById("help");
+  const helpLabel = document.getElementById("help-label");
   const nativeCmd = document.getElementById("native-cmd");
 
   chrome.runtime.sendMessage({ type: "PORTCONDUIT_HEALTH" }, (res) => {
     if (chrome.runtime.lastError || !res) {
       dot.className = "dot err";
       statusText.textContent = "Extension background worker unavailable.";
-      modeEl.textContent = "error";
+      modeEl.textContent = "Error";
       help.style.display = "block";
       return;
     }
 
     const extId = res.extensionId || chrome.runtime.id || "<EXTENSION_ID>";
-    nativeCmd.textContent = `portconduit native-host install --extension-id ${extId}`;
+    renderModules(res.modules);
 
     if (res.running && res.mode === "native") {
       dot.className = "dot ok";
       statusText.textContent = "Connected via Chrome Native Messaging";
       modeEl.textContent = "Native Messaging";
       help.style.display = "none";
+    } else if (res.hostConnected && res.mode === "native") {
+      dot.className = "dot warn";
+      if (!res.wineInstalled) {
+        statusText.textContent = "Host connected. Install WineCX runtime in PortConduit.app first.";
+        modeEl.textContent = "Native (Wine needed)";
+        helpLabel.textContent = "Install WineCX runtime (or click Install in PortConduit.app):";
+        nativeCmd.textContent = "portconduit runtime install";
+      } else {
+        statusText.textContent = "Host connected. Download the site's installer and set it up in PortConduit.";
+        modeEl.textContent = "Native (Module setup needed)";
+        helpLabel.textContent = "Open PortConduit.app -> Modules & Browser, or run:";
+        nativeCmd.textContent = "portconduit install ~/Downloads/<Installer>.exe";
+      }
+      help.style.display = "block";
     } else if (res.running && res.mode === "http") {
       dot.className = "dot ok";
-      statusText.textContent = "Connected via localhost HTTP (127.0.0.1:65432)";
-      modeEl.textContent = "HTTP (65432)";
+      statusText.textContent = "Connected via localhost HTTP fallback";
+      modeEl.textContent = "HTTP Fallback";
+      helpLabel.textContent = "Optional: register Native Messaging (zero background server):";
+      nativeCmd.textContent = `portconduit native-host install --extension-id ${extId}`;
       help.style.display = "block";
     } else {
       dot.className = "dot err";
-      statusText.textContent =
-        res.mode === "native"
-          ? "Host connected. Let the site download ICT_REPORTX_SETUP.exe, then run setup."
-          : "PortConduit bridge is not connected.";
-      modeEl.textContent = res.mode === "native" ? "Native (EXE setup needed)" : "Disconnected";
-      if (res.mode === "native") {
-        nativeCmd.textContent = "portconduit setup digitalzone-reportx ~/Downloads/ICT_REPORTX_SETUP.exe";
-      }
+      statusText.textContent = "PortConduit native host is not registered yet.";
+      modeEl.textContent = "Disconnected";
+      helpLabel.textContent = "Paste this Extension ID into PortConduit.app, or run:";
+      nativeCmd.textContent = `portconduit native-host install --extension-id ${extId}`;
       help.style.display = "block";
     }
 
     if (res.stats) {
-      probes.textContent = String(res.stats.probeCount || 0);
-      launches.textContent = String(res.stats.launchCount || 0);
+      requestsEl.textContent = String(res.stats.requestCount || 0);
     }
   });
 }

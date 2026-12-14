@@ -1,7 +1,7 @@
 use portconduit::{
     bridge::{BridgeConfig, serve_http},
     manifest::{discover_modules, load_module},
-    native_host::{install_native_host, run_native_host, uninstall_native_host},
+    native_host::{NativeHostRouter, install_native_host, run_native_host, uninstall_native_host},
     patch::{
         InstallMode, PrinterSetupChoice, configure_printer_for_prefix, install_generic_exe,
         setup_module,
@@ -727,8 +727,42 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
                 Ok(0)
             }
             _ => {
-                let cfg = build_bridge_config(&args[1..], "127.0.0.1")?;
-                run_native_host(&cfg)?;
+                let mut module_opt: Option<String> = None;
+                let mut wine_opt: Option<PathBuf> = None;
+                let mut prefix_opt: Option<PathBuf> = None;
+                let mut debug = env::var("REPORTX_DEBUG").is_ok_and(|v| v == "1");
+                let mut i = 1;
+                while i < args.len() {
+                    match args[i].as_str() {
+                        "--module" => module_opt = Some(take_opt(args, &mut i, "--module")?),
+                        "--wine" => {
+                            wine_opt = Some(PathBuf::from(take_opt(args, &mut i, "--wine")?))
+                        }
+                        "--prefix" => {
+                            prefix_opt =
+                                Some(resolve_prefix_arg(&take_opt(args, &mut i, "--prefix")?))
+                        }
+                        "--debug" => debug = true,
+                        other if other.starts_with('-') => {
+                            return Err(format!("Unknown option: {other}"));
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                let modules = match module_opt {
+                    Some(id) => vec![load_module(&id, None)?],
+                    None => discover_modules(None)?,
+                };
+                let runtime = detect_wine(wine_opt.as_deref()).ok();
+                let router = NativeHostRouter::from_modules(
+                    modules,
+                    runtime,
+                    default_state_root(),
+                    prefix_opt.as_deref(),
+                    debug,
+                );
+                run_native_host(&router)?;
                 Ok(0)
             }
         },

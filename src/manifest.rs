@@ -53,14 +53,88 @@ pub struct AppSpec {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct BridgeSpec {
-    /// Protocol adapter name (currently `digitalzone-sso`).
+    /// Protocol adapter name (e.g. `digitalzone-sso`).
     pub protocol: String,
     #[serde(default = "default_bridge_port")]
     pub default_port: u16,
+    /// Loopback ports intercepted by the browser extension and routed to this module.
+    /// Defaults to `[default_port]` when omitted.
+    #[serde(default)]
+    pub ports: Vec<u16>,
+    /// Loopback hostnames matched by the browser extension (defaults to `["127.0.0.1", "localhost"]`).
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// URL path prefixes matched by the browser extension (defaults to `["/"]`).
+    #[serde(default)]
+    pub paths: Vec<String>,
     #[serde(default = "default_sso_etc_status")]
     pub sso_etc_status: u16,
     #[serde(default)]
     pub allowed_schemes: Vec<String>,
+}
+
+impl BridgeSpec {
+    pub fn effective_ports(&self) -> Vec<u16> {
+        if self.ports.is_empty() {
+            vec![self.default_port]
+        } else {
+            self.ports.clone()
+        }
+    }
+
+    pub fn effective_hosts(&self) -> Vec<String> {
+        if self.hosts.is_empty() {
+            vec!["127.0.0.1".to_string(), "localhost".to_string()]
+        } else {
+            self.hosts.clone()
+        }
+    }
+
+    pub fn effective_paths(&self) -> Vec<String> {
+        if self.paths.is_empty() {
+            vec!["/".to_string()]
+        } else {
+            self.paths.clone()
+        }
+    }
+
+    /// Checks whether a full loopback URL (`http(s)://host:port/path...`) belongs to this bridge rule.
+    pub fn matches_url(&self, raw_url: &str) -> bool {
+        let rest = raw_url
+            .strip_prefix("http://")
+            .or_else(|| raw_url.strip_prefix("https://"));
+        let Some(rest) = rest else {
+            return false;
+        };
+        let (authority, path_and_query) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, "/"),
+        };
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((h, p)) => match p.parse::<u16>() {
+                Ok(n) => (h, n),
+                Err(_) => return false,
+            },
+            None => return false,
+        };
+        let path = path_and_query.split('?').next().unwrap_or("/");
+
+        let host_ok = self
+            .effective_hosts()
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(host));
+        let port_ok = self.effective_ports().contains(&port);
+        let path_ok = self.effective_paths().iter().any(|prefix| {
+            if prefix == "/" {
+                return true;
+            }
+            let p_lower = path.to_ascii_lowercase();
+            let pref_lower = prefix.to_ascii_lowercase();
+            p_lower == pref_lower || p_lower.starts_with(&format!("{pref_lower}/"))
+        });
+
+        host_ok && port_ok && path_ok
+    }
 }
 
 fn default_bridge_port() -> u16 {

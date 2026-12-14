@@ -1,16 +1,27 @@
-// PortConduit MAIN-world hook for DigitalZone ICT_REPORTX pages.
-// Intercepts page-initiated XHR, fetch, and hidden iframe navigations to
-// 127.0.0.1:65432/65433 (/SSO_ETC, /SSO) and routes them through the MV3
-// extension background service worker to avoid Chrome Mixed Content and
-// Local Network Access blocks.
+// PortConduit MAIN-world generic hook.
+// Intercepts page-initiated XHR, fetch, and hidden iframe navigations that match
+// active loopback bridge rules supplied by `portconduit native-host` (`modules/*/module.toml`),
+// avoiding Chrome Mixed Content and Local Network Access blocks across all supported modules.
 
 (() => {
-  if (window.__PORTCONDUIT_REPORTX_HOOKED__) return;
-  window.__PORTCONDUIT_REPORTX_HOOKED__ = true;
+  if (window.__PORTCONDUIT_BRIDGE_HOOKED__) return;
+  window.__PORTCONDUIT_BRIDGE_HOOKED__ = true;
 
   const REQ_CHANNEL = "__PORTCONDUIT_REQ__";
   const RESP_CHANNEL = "__PORTCONDUIT_RESP__";
-  const TARGET_RE = /^https?:\/\/127\.0\.0\.1:6543[23]\/(SSO_ETC|SSO)(\?|$)/i;
+  const RULES_CHANNEL = "__PORTCONDUIT_RULES__";
+
+  // Seeded with built-in module defaults so synchronous document_start requests
+  // are never missed while the live rule table arrives from content_isolated.js.
+  let activeRules = [
+    {
+      id: "digitalzone-reportx",
+      default_port: 65432,
+      hosts: ["127.0.0.1", "localhost"],
+      ports: [65432, 65433],
+      paths: ["/SSO_ETC", "/SSO"],
+    },
+  ];
 
   let seq = 0;
   const pending = new Map();
@@ -18,12 +29,59 @@
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
     const data = event.data;
-    if (!data || data.channel !== RESP_CHANNEL) return;
+    if (!data || typeof data !== "object") return;
+
+    if (data.channel === RULES_CHANNEL && Array.isArray(data.rules) && data.rules.length > 0) {
+      activeRules = data.rules;
+      return;
+    }
+
+    if (data.channel !== RESP_CHANNEL) return;
     const resolve = pending.get(data.id);
     if (!resolve) return;
     pending.delete(data.id);
     resolve(data.payload);
   });
+
+  function isTargetUrl(rawUrl) {
+    if (typeof rawUrl !== "string") return false;
+    // Fast pre-filter before URL parsing so normal web traffic has ~zero overhead
+    if (
+      !rawUrl.startsWith("http://127.0.0.1:") &&
+      !rawUrl.startsWith("https://127.0.0.1:") &&
+      !rawUrl.startsWith("http://localhost:") &&
+      !rawUrl.startsWith("https://localhost:")
+    ) {
+      return false;
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch (_) {
+      return false;
+    }
+
+    const hostLower = parsed.hostname.toLowerCase();
+    const port = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+    const pathLower = parsed.pathname.toLowerCase();
+
+    for (const rule of activeRules) {
+      const hosts = Array.isArray(rule.hosts) && rule.hosts.length ? rule.hosts : ["127.0.0.1", "localhost"];
+      const ports = Array.isArray(rule.ports) && rule.ports.length ? rule.ports : [rule.default_port];
+      const paths = Array.isArray(rule.paths) && rule.paths.length ? rule.paths : ["/"];
+
+      if (!hosts.some((h) => String(h).toLowerCase() === hostLower)) continue;
+      if (!ports.some((p) => Number(p) === port)) continue;
+      const pathOk = paths.some((prefix) => {
+        const pref = String(prefix).toLowerCase();
+        if (pref === "/") return true;
+        return pathLower === pref || pathLower.startsWith(`${pref}/`);
+      });
+      if (pathOk) return true;
+    }
+    return false;
+  }
 
   function bridgeFetch(url, method = "GET") {
     return new Promise((resolve) => {
@@ -38,7 +96,6 @@
         },
         "*"
       );
-      // Safety timeout so polling never hangs indefinitely
       setTimeout(() => {
         if (pending.has(id)) {
           pending.delete(id);
@@ -48,11 +105,7 @@
     });
   }
 
-  function isTargetUrl(url) {
-    return typeof url === "string" && TARGET_RE.test(url);
-  }
-
-  // 1. Hook XMLHttpRequest (used by jQuery $.ajax for /SSO_ETC polling)
+  // 1. Hook XMLHttpRequest
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
   const origGetHeader = XMLHttpRequest.prototype.getResponseHeader;
@@ -148,7 +201,7 @@
     });
   };
 
-  // 2. Hook window.fetch as well
+  // 2. Hook window.fetch
   const origFetch = window.fetch;
   if (typeof origFetch === "function") {
     window.fetch = function (input, init) {
@@ -170,7 +223,7 @@
     };
   }
 
-  // 3. Hook hidden iframe src updates (used by reportx.js showReport -> /SSO?PARAM=...)
+  // 3. Hook hidden iframe src updates
   const origSetAttribute = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function (name, value) {
     if (

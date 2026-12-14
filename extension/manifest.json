@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "PortConduit Bridge",
-  "version": "0.1.0",
-  "description": "Bridges DigitalZone ICT_REPORTX browser calls (127.0.0.1:65432/65433) to PortConduit via Chrome Native Messaging (zero background server) or localhost HTTP.",
+  "version": "0.2.0",
+  "description": "General browser-to-Wine bridge for PortConduit — routes module-declared localhost helper calls via Chrome Native Messaging (zero background server) or localhost HTTP.",
   "permissions": [
     "nativeMessaging",
     "storage"
   ],
   "host_permissions": [
-    "http://127.0.0.1:65432/*"
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -20,10 +21,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://icert.yonsei.ac.kr/*",
-        "https://*.webminwon.com/*",
-        "https://*.certpia.com/*",
-        "https://*.ac.kr/*"
+        "https://*/*",
+        "http://*/*"
       ],
       "js": [
         "content_main.js"
@@ -34,10 +33,8 @@
     },
     {
       "matches": [
-        "https://icert.yonsei.ac.kr/*",
-        "https://*.webminwon.com/*",
-        "https://*.certpia.com/*",
-        "https://*.ac.kr/*"
+        "https://*/*",
+        "http://*/*"
       ],
       "js": [
         "content_isolated.js"
