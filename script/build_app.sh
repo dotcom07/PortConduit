@@ -35,7 +35,9 @@ for manifest in "$REPO_ROOT"/modules/*/module.toml; do
   cp "$manifest" "$APP_BUNDLE/Contents/Resources/modules/$mod_name/module.toml"
 done
 
-cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+APP_VERSION="${PORTCONDUIT_APP_VERSION:-0.1.0}"
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -53,7 +55,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>

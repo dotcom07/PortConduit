@@ -1,14 +1,20 @@
 # Get started with PortConduit
 
-Use macOS 14 or later with [Rust](https://rustup.rs/) and the Xcode Command Line
-Tools installed. On Apple silicon, Wine also requires Rosetta 2.
+Use macOS 14 or later (Apple Silicon). Wine also requires Rosetta 2.
 
 Download installers directly from a trusted publisher. Each container
 has its own Windows C: drive. Wine does not sandbox Windows programs.
 
 ## Desktop app
 
-Run these commands in Terminal from the repository root.
+Install the latest preview build directly from [GitHub Releases](https://github.com/dotcom07/PortConduit/releases) (no Rust or Xcode needed):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dotcom07/PortConduit/main/script/install.sh | bash
+open /Applications/PortConduit.app
+```
+
+Or build from a local checkout (requires [Rust](https://rustup.rs/) and Xcode Command Line Tools):
 
 ```sh
 ./script/build_app.sh
@@ -28,13 +34,9 @@ for setup instructions and follow the [Chrome extension guide](../extension/READ
 
 ## Command line
 
-For a CLI-only setup, run the following from the repository root to build
-PortConduit and install WineCX. If you built the [desktop app](../apps/PortConduit/README.md)
-and installed WineCX above, you can skip this step.
-
-```sh
-./script/install.sh
-```
+Installing `PortConduit.app` also links `portconduit` to `~/.local/bin/portconduit`.
+If you built from source, run `./local/bin/portconduit` from the repository root
+(or run `./script/install_runtime.sh` to install WineCX directly).
 
 For a generic Windows installer, use `--no-module` to skip filename matching.
 Install your app in a container named `my-app`, replacing the example path

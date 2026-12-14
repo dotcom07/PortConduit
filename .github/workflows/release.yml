@@ -1,0 +1,91 @@
+name: Release Early Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "New release tag (e.g. v0.1.0-alpha.2; existing tags are never overwritten)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release-macos:
+    name: Verify gates, package PortConduit.app, and publish GitHub Pre-release
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Refuse overwriting an existing release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "error: tag must start with v<major>" >&2; exit 1 ;;
+          esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "error: release $TAG already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+
+      - name: Run Rust, Swift, extension, and script verification gates
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --all-targets
+          swift build --package-path apps/PortConduit
+          bash -n \
+            script/install.sh \
+            script/install_runtime.sh \
+            script/build_app.sh \
+            script/package_release.sh \
+            modules/digitalzone-reportx/setup.sh \
+            modules/digitalzone-reportx/run_bridge.sh \
+            modules/digitalzone-reportx/debug/test_bridge.sh
+          python3 -m json.tool extension/manifest.json >/dev/null
+          for f in extension/*.js; do
+            node --check "$f"
+          done
+
+      - name: Package PortConduit.app and browser extension
+        run: |
+          ./script/package_release.sh "${{ github.event.inputs.tag }}" release-artifacts
+
+      - name: Publish GitHub Pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          gh release create "$TAG" \
+            "release-artifacts/PortConduit-${TAG}-macos-arm64.zip" \
+            "release-artifacts/PortConduit-${TAG}-extension.zip" \
+            "release-artifacts/SHA256SUMS.txt" \
+            --prerelease \
+            --title "PortConduit $TAG (Early Preview)" \
+            --notes "Early preview build of **PortConduit** (SwiftUI macOS app + native Rust CLI + generalized MV3 browser extension) for macOS 14+ (Apple Silicon).
+
+          ### Install
+          This preview is ad-hoc signed and not notarized by Apple, so macOS blocks it when downloaded directly in a browser. Install it from Terminal:
+
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/dotcom07/PortConduit/main/script/install.sh | PORTCONDUIT_VERSION=$TAG bash
+          open /Applications/PortConduit.app
+          \`\`\`
+
+          The installer verifies the archive against \`SHA256SUMS.txt\`, bundle identifier, and code signature before copying \`PortConduit.app\` to \`/Applications\` (and links \`~/.local/bin/portconduit\`).
+
+          ### Included Assets
+          - **\`PortConduit-${TAG}-macos-arm64.zip\`** — \`PortConduit.app\` with bundled \`portconduit\` Rust CLI, generalized MV3 browser extension (\`Contents/Resources/extension/\`), and module manifests (\`Contents/Resources/modules/\`).
+          - **\`PortConduit-${TAG}-extension.zip\`** — Standalone copy of the MV3 Chromium extension for loading in \`chrome://extensions\`.
+          - **\`SHA256SUMS.txt\`** — SHA-256 digests for all release archives.
+
+          ### Runtime & Notices
+          - Click **Install / Verify Open-Source WineCX 26.3.0** inside \`PortConduit.app\` to download and SHA-256 verify the LGPL WineCX runtime (\`cellar-wine-11.0-cx26\`) from [PortCellar Releases](https://github.com/dotcom07/PortCellar/releases).
+          - PDF Auto-Save and macOS 14+ CUPS printing use Ghostscript (\`gs\`), detectable and installable from the **Wine Runtime** / **Printers & PDF** tabs.
+          - PortConduit **never bundles or redistributes third-party vendor Windows installers** (such as \`ICT_REPORTX_SETUP.exe\`) or proprietary CrossOver binaries. Apple Silicon requires Rosetta 2."
