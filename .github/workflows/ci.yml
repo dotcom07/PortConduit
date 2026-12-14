@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Rust tests
+        run: cargo test --all-targets
+
+      - name: Build SwiftUI macOS app
+        run: swift build --package-path apps/PortConduit
+
+      - name: Check Python syntax (debug helpers and fallback scripts)
+        run: |
+          python3 -m py_compile \
+            modules/digitalzone-reportx/reportx_bridge.py \
+            modules/digitalzone-reportx/debug/inspect_inno.py \
+            modules/digitalzone-reportx/debug/inspect_printing.py \
+            modules/digitalzone-reportx/debug/inspect_reportxsvc.py \
+            modules/digitalzone-reportx/debug/inspect_reportx_pe.py
+
+      - name: Check shell script syntax
+        run: |
+          bash -n \
+            script/install.sh \
+            script/install_runtime.sh \
+            script/build_app.sh \
+            modules/digitalzone-reportx/setup.sh \
+            modules/digitalzone-reportx/run_bridge.sh \
+            modules/digitalzone-reportx/debug/test_bridge.sh
+
+      - name: Check Chrome extension manifest and JS syntax
+        run: |
+          python3 -m json.tool extension/manifest.json >/dev/null
+          for f in extension/*.js; do
+            node --check "$f"
+          done
+
+      - name: Check repository hygiene (no local paths or tracked binaries)
+        run: |
+          if git ls-files | grep -E '^(local/|\.state/|target/|apps/PortConduit/\.build/)|(\.(exe|dll|ocx|dat|log)$)|last_param\.txt$'; then
+            echo "ERROR: Forbidden local or binary file is tracked in git." >&2
+            exit 1
+          fi
+          if git grep -nE '(/Volumes/|/Users/[A-Za-z0-9._-]+/)' -- ':!.github/workflows/ci.yml'; then
+            echo "ERROR: Hardcoded local machine path detected in tracked files." >&2
+            exit 1
+          fi

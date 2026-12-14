@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PortConduit Bridge</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      width: 320px;
+      margin: 0;
+      padding: 14px;
+      color: #1f2328;
+      background: #ffffff;
+    }
+    h1 {
+      font-size: 15px;
+      margin: 0 0 10px 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #9ca3af;
+      display: inline-block;
+    }
+    .dot.ok { background: #16a34a; }
+    .dot.err { background: #dc2626; }
+    .card {
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+      line-height: 1.5;
+      background: #f6f8fa;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 4px;
+    }
+    .muted { color: #57606a; }
+    code {
+      display: block;
+      margin-top: 6px;
+      padding: 6px 8px;
+      background: #eaeef2;
+      border-radius: 6px;
+      font-size: 11px;
+      word-break: break-all;
+      user-select: all;
+    }
+    button {
+      margin-top: 10px;
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      background: #ffffff;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    button:hover { background: #f3f4f6; }
+  </style>
+</head>
+<body>
+  <h1><span id="dot" class="dot"></span> PortConduit Bridge</h1>
+  <div class="card">
+    <div id="status-text">Checking PortConduit host...</div>
+    <div class="row"><span class="muted">Transport</span><span id="mode">-</span></div>
+    <div class="row"><span class="muted">Probes (/SSO_ETC)</span><span id="probes">0</span></div>
+    <div class="row"><span class="muted">Launches (/SSO)</span><span id="launches">0</span></div>
+    <div id="help" style="display:none">
+      <div class="muted" style="margin-top:8px">Register Native Messaging (no background server):</div>
+      <code id="native-cmd">portconduit native-host install --extension-id ...</code>
+      <div class="muted" style="margin-top:8px">Or run the HTTP fallback server:</div>
+      <code>portconduit serve</code>
+    </div>
+  </div>
+  <button id="refresh">Refresh Status</button>
+  <script src="popup.js"></script>
+</body>
+</html>

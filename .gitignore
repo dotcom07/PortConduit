@@ -1,0 +1,28 @@
+# Rust & Swift build artifacts
+/target/
+.build/
+apps/PortConduit/.build/
+apps/PortConduit/.swiftpm/
+
+# Local scratch files, installers, Wine runtimes, and prefixes (DO NOT COMMIT)
+local/
+.portconduit/
+.state/
+wine_prefix/
+deps/
+extracted_imagesafer/
+
+# Sensitive certificate tokens and runtime logs (DO NOT COMMIT)
+last_param.txt
+*.log
+
+# Windows binaries
+*.exe
+*.dll
+*.ocx
+*.dat
+
+# OS and Python artifacts
+.DS_Store
+__pycache__/
+*.pyc

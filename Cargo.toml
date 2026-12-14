@@ -1,0 +1,19 @@
+[package]
+name = "portconduit"
+version = "0.1.0"
+edition = "2024"
+description = "macOS toolkit for running general Windows EXEs under Wine with composable patches, printing, and browser bridges"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+cab = "0.6"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+toml = "0.8"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

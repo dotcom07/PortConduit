@@ -1,0 +1,92 @@
+name: Build Standalone Ghostscript (macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      gs_version:
+        description: "Upstream Artifex Ghostscript release version (e.g. 10.05.0)"
+        required: true
+        default: "10.05.0"
+
+jobs:
+  build-macos-arm64:
+    runs-on: macos-latest
+    steps:
+      - name: Download official Artifex Ghostscript source tarball
+        env:
+          GS_VERSION: ${{ inputs.gs_version }}
+        run: |
+          set -euo pipefail
+          TAG="gs$(echo "$GS_VERSION" | tr -d '.')"
+          URL="https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/${TAG}/ghostscript-${GS_VERSION}.tar.xz"
+          echo "Downloading ${URL}..."
+          curl --fail --location --proto =https --proto-redir =https --tlsv1.2 \
+            --output "ghostscript-${GS_VERSION}.tar.xz" "$URL"
+          shasum -a 256 "ghostscript-${GS_VERSION}.tar.xz" > SOURCE_SHA256.txt
+          tar -xJf "ghostscript-${GS_VERSION}.tar.xz"
+
+      - name: Build minimal relocatable gs binary (in-tree libs + compiled inits)
+        env:
+          GS_VERSION: ${{ inputs.gs_version }}
+        run: |
+          set -euo pipefail
+          cd "ghostscript-${GS_VERSION}"
+          # Build with compiled-in Resource/init files and Ghostscript's bundled
+          # in-tree zlib/png/jpeg/tiff/lcms2/openjpeg/freetype so the resulting
+          # `gs` binary has zero Homebrew dylib dependencies.
+          ./configure \
+            --prefix="$PWD/stage" \
+            --enable-compile-inits \
+            --without-x \
+            --disable-cups \
+            --disable-gtk \
+            --disable-dbus \
+            --disable-fontconfig \
+            --without-tesseract \
+            --without-leptonica \
+            --without-libidn \
+            --without-libpaper \
+            --with-system-libtiff=no \
+            --with-libiconv=native \
+            --with-drivers=pdfwrite,ps2write,nullpage
+          make -j"$(sysctl -n hw.ncpu)"
+          make install
+
+      - name: Verify zero non-system dylib dependencies and package archive
+        env:
+          GS_VERSION: ${{ inputs.gs_version }}
+        run: |
+          set -euo pipefail
+          GS_BIN="ghostscript-${GS_VERSION}/stage/bin/gs"
+          otool -L "$GS_BIN"
+          if otool -L "$GS_BIN" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)'; then
+            echo "ERROR: Non-system dynamic library dependency detected in standalone gs binary." >&2
+            exit 1
+          fi
+          "$GS_BIN" --version
+
+          OUT_DIR="portconduit-gs-${GS_VERSION}-macos-arm64"
+          mkdir -p "${OUT_DIR}/bin"
+          cp "$GS_BIN" "${OUT_DIR}/bin/gs"
+          chmod 0755 "${OUT_DIR}/bin/gs"
+          cp "ghostscript-${GS_VERSION}/LICENSE" "${OUT_DIR}/LICENSE-AGPL-3.0.txt"
+          cat > "${OUT_DIR}/SOURCE_NOTICE.txt" <<EOF
+          Artifex Ghostscript ${GS_VERSION} (AGPL-3.0-only)
+          Built as an optional standalone external PDF converter invoked as a separate process by PortConduit.
+          Upstream source: https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs$(echo "$GS_VERSION" | tr -d '.')
+          EOF
+          cat SOURCE_SHA256.txt >> "${OUT_DIR}/SOURCE_NOTICE.txt"
+
+          ARCHIVE="${OUT_DIR}.tar.gz"
+          tar -czf "$ARCHIVE" "$OUT_DIR"
+          shasum -a 256 "$ARCHIVE" > SHA256SUMS.txt
+          ls -lh "$ARCHIVE"
+          cat SHA256SUMS.txt
+
+      - name: Upload standalone Ghostscript artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: portconduit-gs-${{ inputs.gs_version }}-macos-arm64
+          path: |
+            portconduit-gs-${{ inputs.gs_version }}-macos-arm64.tar.gz
+            SHA256SUMS.txt
