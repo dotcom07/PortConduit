@@ -1,11 +1,7 @@
 # PortConduit Module Catalog
 
-Each module under `modules/<id>/` is defined declaratively by a `module.toml`
-manifest that composes only the capabilities that application needs:
-
-- **Plain EXE** — `[app]` only (no `[printer]`, no `[bridge]`, optional `[[patches]]`)
-- **EXE + Printer** — `[app]` + `[printer]` (`pdf`, `cups`, or `tcp` EXE-to-EXE) + optional `[[patches]]`
-- **EXE + Browser Bridge (+ Printer)** — `[app]` + `[bridge]` + optional `[printer]` + `[[patches]]`
+Each module describes one Windows app or edition. Check its README for the
+exact workflow tested, known failures and setup instructions.
 
 ## Available modules
 
@@ -15,41 +11,55 @@ manifest that composes only the capabilities that application needs:
 
 ## Adding a new module
 
-Create `modules/<your-id>/module.toml` and `modules/<your-id>/README.md`:
-
-```toml
-id = "example-tool"
-name = "Example Windows Utility"
-description = "Short description of what this tool does"
-
-[installer]
-kind = "copy-exe"            # or "inno-silent" or "wine-exe"
-filename = "ExampleTool.exe"
-
-[app]
-executable = "drive_c/Example/ExampleTool.exe"
-# dll_overrides = "mfc42=n,b"
-
-# Optional: omit [printer] for apps that do not print
-[printer]
-recommended = "none"         # none | pdf | tcp | cups
-
-# Optional: omit [bridge] for standalone EXEs without a browser protocol
-# [bridge]
-# protocol = "digitalzone-sso"
-
-# Optional composable patches: nsis-extract, vc6-mfc42, regsvr32, reg-keys, dll-override
-# [[patches]]
-# kind = "dll-override"
-# dll = "imm32"
-# mode = "d"
-```
-
-Verify discovery and manifest parsing with:
+Start with the [template](../docs/module-template/). It lives outside the catalog
+so the example never appears as a supported app. From the repository root, copy
+it to a new directory, change the ID to match the directory and add a table row
+above linking to the new README. Use a separate ID if two editions need different
+installers or fixes.
 
 ```sh
-./local/bin/portconduit modules list
-./local/bin/portconduit modules inspect example-tool
+cp -R docs/module-template modules/my-viewer
+# Edit both files before running these checks.
+cargo run -- modules inspect my-viewer
+cargo test --test modules
 ```
 
-> Module presence alone does not guarantee compatibility across every site or macOS/Wine version. Record observed behavior and limitations in the module's README.
+- Set `installer.filename` to a distinctive filename. Use `copy-exe` for a
+  single portable file, `wine-exe` for a Windows installer or `inno-silent`
+  for the Inno Setup flow. Obtain the file from the publisher.
+- Set `app.executable` to the installed path under `drive_c/` with forward
+  slashes. Keep the ID unique, including on case-insensitive filesystems.
+- Omit printing and browser settings unless the app needs them.
+  `[printer]` can recommend PDF or TCP. CUPS needs an explicit printer.
+  `[bridge]` describes loopback routes. Check for overlapping hosts, ports
+  and paths. A new protocol also needs a [request handler](../src/bridge.rs)
+  and tests. A route alone does not implement a protocol.
+
+The CLI matches installer filenames without regard to ASCII case. If the name
+matches multiple modules, choose `install <file> --module <id>` or bypass the
+catalog with `--no-module`. Module installs require a new prefix. The separate
+`setup` command **deletes and rebuilds** its target prefix.
+
+## Sharing a patch
+
+Add one `[[patches]]` block per change in the app's manifest. Setup applies
+them in order after installation. Explain the symptom, the smallest fix and
+how to reproduce it in the module README. A registry override affects the
+whole Wine container, so keep unrelated apps in separate containers.
+
+| Step | Required fields | Effect |
+| --- | --- | --- |
+| `dll-override` | `dll`, `mode` | Persist a Wine DLL preference |
+| `reg-keys` | `key`, `values` | Import named string values into a registry key |
+| `regsvr32` | `dll` | Register an OCX or DLL. Add `verify_clsid` to check registration |
+| `nsis-extract` | `source`, `target_dir`, `files` | Extract selected PE files from a supported NSIS installer |
+| `vc6-mfc42` | `url`, `target_dir` | Extract MFC42 from the VC6 redistributable |
+
+Keep file sources under `drive_c/`. Extraction targets accept a directory
+there or `sys32`. Review download sources and licensing before proposing a
+dependency. Keep binaries and local paths out of the repository.
+
+When a fix requires a new reusable operation, extend [PatchStep](../src/manifest.rs)
+and [its implementation](../src/patch.rs) with a synthetic regression test.
+Keep app names, DLL choices and version-specific values in the module.
+Follow the [reproduction and review steps](../CONTRIBUTING.md) before claiming a fix.

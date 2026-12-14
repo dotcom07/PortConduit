@@ -1,0 +1,16 @@
+id = "example-viewer"
+name = "Example Viewer"
+description = "Synthetic example for a portable Windows application"
+
+[installer]
+kind = "copy-exe"
+filename = "ExampleViewer.exe"
+
+[app]
+executable = "drive_c/Example Viewer/ExampleViewer.exe"
+
+# Keep a patch only if a comparison shows why the app needs it.
+# [[patches]]
+# kind = "dll-override"
+# dll = "example"
+# mode = "builtin"

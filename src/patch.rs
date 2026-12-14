@@ -565,12 +565,33 @@ pub fn configure_printer_for_prefix(
     }
 }
 
-/// Executes a module's full declarative setup pipeline:
-///   1. Initialize isolated Wine prefix
-///   2. Run `[installer]` (interactive wizard GUI OR `/VERYSILENT`)
-///   3. Apply ordered `[[patches]]`
-///   4. Optionally attach a virtual/CUPS/TCP printer capability (`[printer]` or CLI override)
+/// Explicit setup rebuilds the selected prefix, including any existing contents.
 pub fn setup_module(
+    manifest: &ModuleManifest,
+    runtime: &WineRuntime,
+    prefix: &Path,
+    explicit_installer: Option<&Path>,
+    install_mode: InstallMode,
+    printer_choice: PrinterSetupChoice,
+) -> Result<(), String> {
+    kill_wineserver(runtime, prefix);
+    if prefix.exists() {
+        fs::remove_dir_all(prefix)
+            .map_err(|e| format!("Failed clearing old prefix {}: {e}", prefix.display()))?;
+    }
+    install_module(
+        manifest,
+        runtime,
+        prefix,
+        explicit_installer,
+        install_mode,
+        printer_choice,
+    )
+}
+
+/// Install a module in a new prefix. A filename match must never erase an
+/// existing container, even if a second installer races to create it.
+pub fn install_module(
     manifest: &ModuleManifest,
     runtime: &WineRuntime,
     prefix: &Path,
@@ -586,11 +607,17 @@ pub fn setup_module(
     println!("==> WINEPREFIX: {}", prefix.display());
 
     println!("[1/4] Initializing clean Wine prefix...");
-    kill_wineserver(runtime, prefix);
-    if prefix.exists() {
-        fs::remove_dir_all(prefix)
-            .map_err(|e| format!("Failed clearing old prefix {}: {e}", prefix.display()))?;
+    if let Some(parent) = prefix.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
     }
+    fs::create_dir(prefix).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("Module `{}` needs a new prefix. {} already exists. Choose a fresh --prefix or use --no-module for a generic install.", manifest.id, prefix.display())
+        } else {
+            format!("Failed creating prefix {}: {e}", prefix.display())
+        }
+    })?;
     ensure_prefix(runtime, prefix)?;
 
     println!("[2/4] Running installer...");

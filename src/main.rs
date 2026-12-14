@@ -1,10 +1,10 @@
 use portconduit::{
     bridge::{BridgeConfig, serve_http},
-    manifest::{discover_modules, load_module},
+    manifest::{ModuleManifest, discover_modules, load_module},
     native_host::{NativeHostRouter, install_native_host, run_native_host, uninstall_native_host},
     patch::{
         InstallMode, PrinterSetupChoice, configure_printer_for_prefix, install_generic_exe,
-        setup_module,
+        install_module, setup_module,
     },
     paths::{default_prefix_for, default_runtime_root, default_state_root},
     prefix::{
@@ -50,12 +50,13 @@ COMMANDS:
           [--target 127.0.0.1:9100] [--cups-printer <name>] [--out-dir <dir>] [--wine <path>]
       Install a user-downloaded Windows installer into a virtual Windows container.
       Defaults to --interactive (shows normal Windows installer wizard).
-      Automatically matches known modules by filename unless --no-module is passed.
+      Auto-matches a unique installer filename only for a new prefix.
+      Use --module <id> for a specific module or --no-module for a generic install.
 
   setup <module-id> [installer.exe] [--silent | --interactive]
         [--printer default|none|pdf|tcp|cups] [--target 127.0.0.1:9100]
         [--cups-printer <name>] [--out-dir <dir>] [--wine <path>] [--prefix <path>]
-      Set up a declarative module prefix (defaults to --silent for automation).
+      Rebuild a module prefix, deleting its prior contents (defaults to --silent).
 
   modules list [--modules-dir <dir>] [--json]
       List available declarative modules (modules/*/module.toml) and their capabilities.
@@ -215,6 +216,27 @@ fn build_bridge_config(args: &[String], default_host: &str) -> Result<BridgeConf
     })
 }
 
+fn match_installer(
+    modules: Vec<ModuleManifest>,
+    filename: &str,
+) -> Result<Option<ModuleManifest>, String> {
+    let mut matches = modules.into_iter().filter(|m| {
+        m.installer
+            .as_ref()
+            .is_some_and(|i| i.filename.eq_ignore_ascii_case(filename))
+    });
+    let Some(first) = matches.next() else {
+        return Ok(None);
+    };
+    if let Some(other) = matches.next() {
+        return Err(format!(
+            "Multiple modules match `{filename}` (including {} and {}). Choose --module <id> or --no-module.",
+            first.id, other.id
+        ));
+    }
+    Ok(Some(first))
+}
+
 fn dispatch(args: &[String]) -> Result<i32, String> {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
         print_usage();
@@ -360,7 +382,9 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
             let installer_path = installer.ok_or_else(|| {
                 "Usage: portconduit install <installer.exe> [--prefix <name>] [--interactive | --silent]".to_string()
             })?;
-            let runtime = detect_wine(wine_opt.as_deref())?;
+            if module_opt.is_some() && no_module {
+                return Err("Choose either --module or --no-module".into());
+            }
             let printer_choice =
                 parse_printer_choice(printer_mode.as_deref(), out_dir, tcp_target, cups_printer)?;
 
@@ -368,25 +392,22 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
             let matched_module = if let Some(mid) = module_opt {
                 Some(load_module(&mid, None)?)
             } else if !no_module {
-                let fname = installer_path
+                let filename = installer_path
                     .file_name()
-                    .map(|f| f.to_string_lossy().to_ascii_lowercase())
+                    .and_then(|n| n.to_str())
                     .unwrap_or_default();
-                discover_modules(None)?.into_iter().find(|m| {
-                    m.installer
-                        .as_ref()
-                        .is_some_and(|inst| inst.filename.to_ascii_lowercase() == fname)
-                })
+                match_installer(discover_modules(None)?, filename)?
             } else {
                 None
             };
 
+            let runtime = detect_wine(wine_opt.as_deref())?;
             if let Some(manifest) = matched_module {
                 let prefix = prefix_arg
                     .as_deref()
                     .map(resolve_prefix_arg)
                     .unwrap_or_else(|| default_prefix_for(&manifest.id));
-                setup_module(
+                install_module(
                     &manifest,
                     &runtime,
                     &prefix,

@@ -20,4 +20,11 @@ from supported websites in a Windows viewer and print them to PDF.
 PortConduit is experimental. Compatibility varies by app and website.
 For Windows games, see [PortCellar](https://github.com/dotcom07/PortCellar).
 
+## Help others run Windows apps
+
+[Report a problem](https://github.com/dotcom07/PortConduit/issues/new?template=compatibility.yml)
+or [retest a fix](CONTRIBUTING.md) on your Mac. Even a failed test helps if you
+share the app version and the step that failed. To share a working setup,
+[add a module or patch](modules/README.md#adding-a-new-module).
+
 [MIT or Apache 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

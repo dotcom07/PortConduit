@@ -20,6 +20,9 @@ open ./local/dist/PortConduit.app
 3. In that container, click **Install .EXE…** and select your installer.
    Use **Run .EXE…** to launch the installed program.
 
+For a known module, use **Modules & Browser**. Setup replaces the module's
+container, so back up any files you need first.
+
 For websites that require a Windows viewer, check the [module catalog](../modules/README.md)
 for setup instructions and follow the [Chrome extension guide](../extension/README.md).
 
@@ -33,11 +36,12 @@ and installed WineCX above, you can skip this step.
 ./script/install.sh
 ```
 
+For a generic Windows installer, use `--no-module` to skip filename matching.
 Install your app in a container named `my-app`, replacing the example path
 with your installer. Open the container in Finder to locate the installed program.
 
 ```sh
-./local/bin/portconduit install ~/Downloads/MySetup.exe --prefix my-app --interactive
+./local/bin/portconduit install ~/Downloads/MySetup.exe --prefix my-app --interactive --no-module
 ./local/bin/portconduit container open my-app
 ```
 

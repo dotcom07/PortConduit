@@ -1,0 +1,42 @@
+name: Windows app compatibility
+description: Report a failure, request support for an app or share a retest.
+title: "[App] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Use public sample data and summarize errors.
+        Never attach installers, private files, account details, certificate URLs, tokens or raw logs.
+  - type: input
+    id: app
+    attributes:
+      label: App, edition and version
+      description: Include the module ID if known.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: macOS version, CPU, Wine version and PortConduit revision
+      description: Write unknown for details you could not check.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and expected result
+      description: Describe one task another person can repeat without your files or account.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened?
+      description: Include the first failure, what worked and what you did not test.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Fix or retest
+      description: Which change did you try? Link the related issue or PR and compare before and after.

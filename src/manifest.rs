@@ -9,6 +9,7 @@ use std::{
 const BUILTIN_REPORTX_TOML: &str = include_str!("../modules/digitalzone-reportx/module.toml");
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ModuleManifest {
     pub id: String,
     pub name: String,
@@ -26,6 +27,7 @@ pub struct ModuleManifest {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InstallerSpec {
     /// Supported kinds: `inno-silent`, `copy-exe`, `wine-exe`
     pub kind: String,
@@ -40,6 +42,7 @@ pub struct InstallerSpec {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AppSpec {
     /// Relative path inside the Wine prefix (e.g. `drive_c/ProgramData/.../App.exe`).
     pub executable: String,
@@ -52,6 +55,7 @@ pub struct AppSpec {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BridgeSpec {
     /// Protocol adapter name (e.g. `digitalzone-sso`).
     pub protocol: String,
@@ -146,6 +150,7 @@ fn default_sso_etc_status() -> u16 {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PrinterSpec {
     /// Recommended printer mode: `none`, `pdf`, `cups`, `tcp`.
     #[serde(default = "default_printer_mode")]
@@ -165,7 +170,7 @@ fn default_paper_size() -> String {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PatchStep {
     /// Extract PE files from an NSIS-2 Deflate installer inside the prefix (pure Rust, no 7zz).
     NsisExtract {
@@ -228,14 +233,60 @@ impl ModuleManifest {
     }
 }
 
+fn valid_component(name: &str) -> bool {
+    !name.trim().is_empty()
+        && !matches!(name, "." | "..")
+        && !name.contains(['/', '\\', ':'])
+        && !name.chars().any(char::is_control)
+}
+
+// Check manifest syntax only. Wine and installers can still follow symlinks.
+fn check_drive_path(path: &str) -> Result<(), String> {
+    if !path.starts_with("drive_c/") || !path.split('/').all(valid_component) {
+        return Err(format!("Expected a path under drive_c, got `{path}`"));
+    }
+    Ok(())
+}
+
 pub fn parse_manifest(toml_str: &str) -> Result<ModuleManifest, String> {
     let manifest: ModuleManifest =
         toml::from_str(toml_str).map_err(|e| format!("Invalid module.toml: {e}"))?;
-    if manifest.id.trim().is_empty() {
-        return Err("module.toml `id` must not be empty".into());
+    if !valid_component(&manifest.id) || manifest.id.starts_with(['-', '.']) {
+        return Err("Invalid module id".into());
     }
-    if manifest.app.executable.trim().is_empty() {
-        return Err("module.toml `app.executable` must not be empty".into());
+    if let Some(inst) = &manifest.installer {
+        if !matches!(inst.kind.as_str(), "copy-exe" | "wine-exe" | "inno-silent") {
+            return Err(format!("Unknown installer kind `{}`", inst.kind));
+        }
+        if !valid_component(&inst.filename) {
+            return Err("Expected an installer filename without directories".into());
+        }
+    }
+    check_drive_path(&manifest.app.executable)?;
+    if let Some(dir) = &manifest.app.working_dir
+        && dir != "drive_c"
+    {
+        check_drive_path(dir)?;
+    }
+    for patch in &manifest.patches {
+        let target = match patch {
+            PatchStep::NsisExtract {
+                source,
+                files,
+                target_dir,
+            } => {
+                check_drive_path(source)?;
+                if files.is_empty() || !files.iter().all(|name| valid_component(name)) {
+                    return Err("Expected NSIS filenames without directories".into());
+                }
+                target_dir
+            }
+            PatchStep::Vc6Mfc42 { target_dir, .. } => target_dir,
+            _ => continue,
+        };
+        if target != "sys32" && target != "drive_c" {
+            check_drive_path(target)?;
+        }
     }
     Ok(manifest)
 }
@@ -255,6 +306,7 @@ pub fn discover_modules(modules_dir: Option<&Path>) -> Result<Vec<ModuleManifest
         });
 
     let mut manifests = Vec::new();
+    let mut ids = std::collections::BTreeSet::new();
     if let Some(root) = dir
         && root.is_dir()
     {
@@ -269,7 +321,15 @@ pub fn discover_modules(modules_dir: Option<&Path>) -> Result<Vec<ModuleManifest
         for path in paths {
             let raw = fs::read_to_string(&path)
                 .map_err(|e| format!("Failed reading {}: {e}", path.display()))?;
-            manifests.push(parse_manifest(&raw)?);
+            let manifest = parse_manifest(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
+            if !ids.insert(manifest.id.to_lowercase()) {
+                return Err(format!(
+                    "Duplicate module id `{}` in {}",
+                    manifest.id,
+                    path.display()
+                ));
+            }
+            manifests.push(manifest);
         }
     }
 
