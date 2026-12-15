@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/dotcom07/PortConduit/main/script/install.sh | bash
 #
 # Environment:
-#   PORTCONDUIT_VERSION      release tag or "latest" (default: v0.1.0-alpha.1)
+#   PORTCONDUIT_VERSION      release tag or "latest" (default: v0.1.0-alpha.2)
 #   PORTCONDUIT_INSTALL_DIR  destination folder (default: /Applications, or
 #                            ~/Applications when /Applications is not writable)
 #
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 REPO="dotcom07/PortConduit"
-VERSION="${PORTCONDUIT_VERSION:-v0.1.0-alpha.1}"
+VERSION="${PORTCONDUIT_VERSION:-v0.1.0-alpha.2}"
 APP="PortConduit.app"
 BUNDLE_ID="org.portconduit.PortConduit"
 
@@ -30,7 +30,7 @@ if [ "$VERSION" = "latest" ]; then
 fi
 case "$VERSION" in
   v[0-9]*) ;;
-  *) fail "PORTCONDUIT_VERSION must be a release tag such as v0.1.0-alpha.1 or 'latest'" ;;
+  *) fail "PORTCONDUIT_VERSION must be a release tag such as v0.1.0-alpha.2 or 'latest'" ;;
 esac
 
 if [ -n "${PORTCONDUIT_INSTALL_DIR:-}" ]; then
