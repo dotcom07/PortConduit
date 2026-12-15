@@ -7,7 +7,9 @@ has its own Windows C: drive. Wine does not sandbox Windows programs.
 
 ## Desktop app
 
-Install the latest preview build directly from [GitHub Releases](https://github.com/dotcom07/PortConduit/releases) (no Rust or Xcode needed):
+Install the preview from Terminal. The app uses an ad hoc signature and lacks
+Apple notarization, so macOS may block it if you download the ZIP in a browser.
+The [installer](../script/install.sh) downloads and verifies the archive for you.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dotcom07/PortConduit/main/script/install.sh | bash
