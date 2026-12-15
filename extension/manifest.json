@@ -1,8 +1,15 @@
 {
   "manifest_version": 3,
   "name": "PortConduit Bridge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "General browser-to-Wine bridge for PortConduit — routes module-declared localhost helper calls via Chrome Native Messaging (zero background server) or localhost HTTP.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "24": "icons/icon-24.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "nativeMessaging",
     "storage"
@@ -15,6 +22,12 @@
     "service_worker": "background.js"
   },
   "action": {
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "24": "icons/icon-24.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    },
     "default_title": "PortConduit Bridge",
     "default_popup": "popup.html"
   },

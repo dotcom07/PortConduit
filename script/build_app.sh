@@ -27,6 +27,7 @@ mkdir -p \
 
 cp "$SWIFT_BIN" "$APP_BUNDLE/Contents/MacOS/PortConduit"
 cp "$REPO_ROOT/target/release/portconduit" "$APP_BUNDLE/Contents/Helpers/portconduit"
+cp "$APP_SRC/Resources/PortConduit.icns" "$APP_BUNDLE/Contents/Resources/PortConduit.icns"
 cp -R "$REPO_ROOT/extension" "$APP_BUNDLE/Contents/Resources/extension"
 for manifest in "$REPO_ROOT"/modules/*/module.toml; do
   [ -f "$manifest" ] || continue
@@ -46,6 +47,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>PortConduit</string>
+    <key>CFBundleIconFile</key>
+    <string>PortConduit.icns</string>
     <key>CFBundleIdentifier</key>
     <string>org.portconduit.PortConduit</string>
     <key>CFBundleInfoDictionaryVersion</key>
