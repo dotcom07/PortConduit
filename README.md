@@ -14,6 +14,9 @@
 
 # PortConduit
 
+> **[v0.1.0-alpha.2 Early Preview](https://github.com/dotcom07/PortConduit/releases/tag/v0.1.0-alpha.2)** is available for macOS 14+ on Apple silicon.<br>
+> [Installation guide](docs/getting-started.md#desktop-app) · [Mac app (ZIP)](https://github.com/dotcom07/PortConduit/releases/download/v0.1.0-alpha.2/PortConduit-v0.1.0-alpha.2-macos-arm64.zip) · [Chrome extension (ZIP)](https://github.com/dotcom07/PortConduit/releases/download/v0.1.0-alpha.2/PortConduit-v0.1.0-alpha.2-extension.zip)
+
 PortConduit uses Wine to run Windows apps on macOS. You can also open documents
 from supported websites in a Windows viewer and print them to PDF.
 
