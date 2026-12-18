@@ -45,7 +45,7 @@
       gap: 8px;
     }
     .muted { color: #57606a; }
-    .modules {
+    .section {
       margin-top: 8px;
       padding-top: 8px;
       border-top: 1px solid #d0d7de;
@@ -76,7 +76,7 @@
       user-select: all;
     }
     button {
-      margin-top: 10px;
+      margin-top: 8px;
       width: 100%;
       padding: 7px 10px;
       border: 1px solid #d0d7de;
@@ -87,6 +87,12 @@
       font-weight: 600;
     }
     button:hover { background: #f3f4f6; }
+    button.primary {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
+    button.primary:hover { background: #1d4ed8; }
   </style>
 </head>
 <body>
@@ -95,10 +101,20 @@
     <div id="status-text">Checking PortConduit host...</div>
     <div class="row"><span class="muted">Transport</span><span id="mode">-</span></div>
     <div class="row"><span class="muted">Routed Requests</span><span id="requests">0</span></div>
-    <div id="modules-section" class="modules" style="display:none">
+
+    <div id="site-section" class="section" style="display:none">
+      <div class="row">
+        <span class="muted" id="site-host">Current Site</span>
+        <span id="site-badge" class="badge pending">-</span>
+      </div>
+      <button id="site-toggle" class="primary" style="display:none">Enable Bridge on This Site</button>
+    </div>
+
+    <div id="modules-section" class="section" style="display:none">
       <div class="muted" style="font-weight:600">Bridge Modules</div>
       <div id="modules-list"></div>
     </div>
+
     <div id="help" style="display:none">
       <div id="help-label" class="muted" style="margin-top:8px">Register Native Messaging (no background server):</div>
       <code id="native-cmd">portconduit native-host install --extension-id ...</code>

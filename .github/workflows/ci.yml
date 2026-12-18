@@ -36,6 +36,7 @@ jobs:
             script/install_runtime.sh \
             script/build_app.sh \
             script/package_release.sh \
+            script/package_cws.sh \
             modules/digitalzone-reportx/setup.sh \
             modules/digitalzone-reportx/run_bridge.sh \
             modules/digitalzone-reportx/debug/test_bridge.sh

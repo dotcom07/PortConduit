@@ -5,6 +5,9 @@
 
 const NATIVE_HOST_NAME = "org.portconduit.bridge";
 const STORAGE_RULES_KEY = "portconduit_cached_rules";
+const DYNAMIC_SCRIPT_IDS = ["portconduit-custom-main", "portconduit-custom-isolated"];
+
+const BUILTIN_HOST_SUFFIXES = [".ac.kr", ".go.kr", ".webminwon.com", ".certpia.com"];
 
 // Minimal built-in fallback rule used only when the native host is not registered
 // yet and the user runs `portconduit serve` manually.
@@ -29,6 +32,83 @@ let stats = {
   lastError: null,
   requestCount: 0,
 };
+
+function isBuiltinSite(hostname) {
+  const lower = String(hostname || "").toLowerCase();
+  return BUILTIN_HOST_SUFFIXES.some(
+    (suffix) => lower === suffix.slice(1) || lower.endsWith(suffix)
+  );
+}
+
+function isCustomWebOriginPattern(pattern) {
+  if (typeof pattern !== "string") return false;
+  if (!pattern.startsWith("https://") && !pattern.startsWith("http://")) return false;
+  if (
+    pattern.startsWith("http://127.0.0.1/") ||
+    pattern.startsWith("http://localhost/") ||
+    pattern === "https://*/*" ||
+    pattern === "http://*/*"
+  ) {
+    return false;
+  }
+  try {
+    const parsed = new URL(pattern.replace(/\/\*$/, "/"));
+    if (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") return false;
+    if (parsed.protocol === "https:" && isBuiltinSite(parsed.hostname)) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function syncDynamicContentScripts() {
+  if (!chrome.scripting || !chrome.permissions) return [];
+  let grantedOrigins = [];
+  try {
+    const all = await chrome.permissions.getAll();
+    grantedOrigins = (all.origins || []).filter(isCustomWebOriginPattern);
+  } catch (_) {
+    return [];
+  }
+
+  try {
+    const existing = await chrome.scripting.getRegisteredContentScripts({
+      ids: DYNAMIC_SCRIPT_IDS,
+    });
+    if (existing.length > 0) {
+      await chrome.scripting.unregisterContentScripts({
+        ids: existing.map((s) => s.id),
+      });
+    }
+  } catch (_) {}
+
+  if (grantedOrigins.length > 0) {
+    try {
+      await chrome.scripting.registerContentScripts([
+        {
+          id: DYNAMIC_SCRIPT_IDS[0],
+          matches: grantedOrigins,
+          js: ["content_main.js"],
+          runAt: "document_start",
+          world: "MAIN",
+          allFrames: true,
+          persistAcrossSessions: true,
+        },
+        {
+          id: DYNAMIC_SCRIPT_IDS[1],
+          matches: grantedOrigins,
+          js: ["content_isolated.js"],
+          runAt: "document_start",
+          world: "ISOLATED",
+          allFrames: true,
+          persistAcrossSessions: true,
+        },
+      ]);
+    } catch (_) {}
+  }
+
+  return grantedOrigins;
+}
 
 function matchRule(rawUrl, rules) {
   let parsed;
@@ -241,11 +321,22 @@ async function checkBridgeHealth() {
 
 chrome.runtime.onInstalled.addListener(() => {
   syncRulesFromNative();
+  syncDynamicContentScripts();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   syncRulesFromNative();
+  syncDynamicContentScripts();
 });
+
+if (chrome.permissions) {
+  chrome.permissions.onAdded.addListener(() => {
+    syncDynamicContentScripts();
+  });
+  chrome.permissions.onRemoved.addListener(() => {
+    syncDynamicContentScripts();
+  });
+}
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message !== "object") {
@@ -256,6 +347,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     loadCachedRules()
       .then(() => syncRulesFromNative())
       .then((rules) => sendResponse({ ok: true, rules }));
+    return true;
+  }
+
+  if (message.type === "PORTCONDUIT_SYNC_CUSTOM_ORIGINS") {
+    syncDynamicContentScripts().then((origins) => sendResponse({ ok: true, origins }));
     return true;
   }
 
