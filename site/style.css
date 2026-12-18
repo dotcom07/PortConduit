@@ -36,6 +36,9 @@ nav a { color: var(--ink); text-decoration: none; font-weight: 500; }
   border: 1px solid var(--accent); border-radius: 9px; text-decoration: none; font-weight: 600;
 }
 main { padding-bottom: 64px; }
+.points { padding-left: 1.2em; }
+.points li { margin-top: 10px; }
+.points strong { color: var(--ink); }
 footer { border-top: 1px solid var(--rule); padding-block: 24px; font-size: .95rem; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 20px; }
 @media (max-width: 560px) { nav { gap: 16px; } nav .hide-sm { display: none; } }

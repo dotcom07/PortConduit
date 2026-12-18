@@ -37,6 +37,16 @@
     <h3>Site access</h3>
     <p>The extension runs on its built-in supported sites (<code>*.ac.kr</code>, <code>*.go.kr</code>, <code>*.webminwon.com</code>, <code>*.certpia.com</code>). It gets access to another site only when you enable that site from the extension popup, and you can turn that access off there at any time.</p>
 
+    <h2>Security</h2>
+    <ul class="points">
+      <li><strong>Loopback only:</strong> the extension only acts on page requests to <code>127.0.0.1</code> or <code>localhost</code>, and its host permissions are limited to those two addresses.</li>
+      <li><strong>Allowlisted routes:</strong> requests whose port and path do not match an installed PortConduit module are refused.</li>
+      <li><strong>Locked native channel:</strong> the PortConduit app accepts Native Messaging connections only from the extension IDs listed in its host manifest.</li>
+      <li><strong>No remote code:</strong> all scripts are bundled in the extension package; nothing is downloaded or evaluated at run time.</li>
+      <li><strong>Your control:</strong> access to any site beyond the built-in list requires your approval in Chrome and can be revoked from the popup.</li>
+    </ul>
+    <p>Wine, which PortConduit uses to run Windows programs, is not a security sandbox. Install Windows programs only from publishers you trust. To report a security issue, open an issue on GitHub.</p>
+
     <h2>This website</h2>
     <p>This website is hosted on GitHub Pages and uses no cookies, analytics or tracking scripts. GitHub may log technical request data such as IP addresses; see the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</p>
 

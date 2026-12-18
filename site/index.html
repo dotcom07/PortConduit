@@ -19,6 +19,7 @@
     <nav class="wrap" aria-label="Main">
       <a class="brand" href="./"><img src="icon.svg" alt="">PortConduit</a>
       <a class="hide-sm" href="https://github.com/dotcom07/PortConduit/blob/main/docs/getting-started.md">Get started</a>
+      <a class="hide-sm" href="#security">Security</a>
       <a href="privacy.html">Privacy</a>
       <a href="https://github.com/dotcom07/PortConduit">GitHub</a>
     </nav>
@@ -36,6 +37,18 @@
     <h2>PortConduit Bridge for Chrome</h2>
     <p>Some websites expect a Windows helper program listening on <code>127.0.0.1</code>. PortConduit Bridge is a Chrome extension that routes those localhost helper calls, on supported sites only, to the PortConduit app on your own Mac through Chrome Native Messaging. It does not contact any server of its own.</p>
     <p>The bridge works only together with the PortConduit macOS app. See the <a href="https://github.com/dotcom07/PortConduit/blob/main/extension/README.md">extension guide</a> and the <a href="privacy.html">privacy policy</a>.</p>
+
+    <h2 id="security">Built to stay on your Mac</h2>
+    <ul class="points">
+      <li><strong>No servers, no accounts, no tracking.</strong> The extension never sends data to the developer or any third party. There is no analytics, advertising or telemetry.</li>
+      <li><strong>Loopback only.</strong> It looks only at requests a page makes to <code>127.0.0.1</code> or <code>localhost</code>. All other web traffic is left untouched and unread.</li>
+      <li><strong>Allowlisted routes.</strong> A request is forwarded only if its port and path match a module you installed. Anything else is refused.</li>
+      <li><strong>Minimal permissions.</strong> Host access is limited to <code>127.0.0.1</code> and <code>localhost</code>. It runs on a short list of supported sites, and any extra site needs your explicit approval, which you can revoke from the popup.</li>
+      <li><strong>Locked native channel.</strong> The PortConduit app accepts Native Messaging connections only from the extension IDs written into its host manifest, so other extensions cannot talk to it.</li>
+      <li><strong>No remote code.</strong> Every script ships inside the extension package. Nothing is downloaded or evaluated at run time.</li>
+      <li><strong>Open source.</strong> The extension and the app are public under MIT or Apache 2.0, so anyone can audit exactly what they do.</li>
+    </ul>
+    <p>Wine is a compatibility layer, not a security sandbox. Install Windows programs only from publishers you trust.</p>
 
     <h2>Support</h2>
     <p>Report a problem or ask a question on <a href="https://github.com/dotcom07/PortConduit/issues">GitHub Issues</a>. Include your macOS version, the app or website, and the step that failed.</p>
