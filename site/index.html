@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PortConduit | Windows apps on your Mac</title>
+  <meta name="description" content="PortConduit is a free, open-source toolkit that uses Wine to run Windows apps on macOS and bridges supported websites to local Windows helpers.">
+  <link rel="canonical" href="https://dotcom07.github.io/PortConduit/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="PortConduit | Windows apps on your Mac">
+  <meta property="og:description" content="Free, open-source Wine toolkit for running Windows apps on macOS.">
+  <meta property="og:url" content="https://dotcom07.github.io/PortConduit/">
+  <meta property="og:image" content="https://dotcom07.github.io/PortConduit/portconduit.webp">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <nav class="wrap" aria-label="Main">
+      <a class="brand" href="./"><img src="icon.svg" alt="">PortConduit</a>
+      <a class="hide-sm" href="https://github.com/dotcom07/PortConduit/blob/main/docs/getting-started.md">Get started</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/dotcom07/PortConduit">GitHub</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <h1>Windows apps on your Mac</h1>
+      <p class="lead">PortConduit uses Wine to run Windows apps on macOS. It can also open documents from supported websites in a Windows viewer and print them to PDF.</p>
+      <p>PortConduit is an experimental early preview for macOS 14+ on Apple silicon. Compatibility varies by app and website.</p>
+      <a class="button" href="https://github.com/dotcom07/PortConduit/blob/main/docs/getting-started.md#desktop-app">Install the preview</a>
+      <a class="button" href="https://github.com/dotcom07/PortConduit/releases">Releases</a>
+      <img src="portconduit.webp" width="2103" height="748" alt="PortConduit — Windows apps on your Mac.">
+    </section>
+
+    <h2>PortConduit Bridge for Chrome</h2>
+    <p>Some websites expect a Windows helper program listening on <code>127.0.0.1</code>. PortConduit Bridge is a Chrome extension that routes those localhost helper calls, on supported sites only, to the PortConduit app on your own Mac through Chrome Native Messaging. It does not contact any server of its own.</p>
+    <p>The bridge works only together with the PortConduit macOS app. See the <a href="https://github.com/dotcom07/PortConduit/blob/main/extension/README.md">extension guide</a> and the <a href="privacy.html">privacy policy</a>.</p>
+
+    <h2>Support</h2>
+    <p>Report a problem or ask a question on <a href="https://github.com/dotcom07/PortConduit/issues">GitHub Issues</a>. Include your macOS version, the app or website, and the step that failed.</p>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a href="privacy.html">Privacy policy</a>
+      <a href="https://github.com/dotcom07/PortConduit/blob/main/LICENSE">MIT or Apache 2.0</a>
+      <a href="https://github.com/dotcom07/PortCellar">PortCellar (Windows games)</a>
+    </div>
+  </footer>
+</body>
+</html>

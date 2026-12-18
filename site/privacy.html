@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy | PortConduit Bridge</title>
+  <meta name="description" content="Privacy policy for the PortConduit Bridge Chrome extension and the PortConduit website.">
+  <link rel="canonical" href="https://dotcom07.github.io/PortConduit/privacy.html">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <nav class="wrap" aria-label="Main">
+      <a class="brand" href="./"><img src="icon.svg" alt="">PortConduit</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/dotcom07/PortConduit">GitHub</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <h1>Privacy Policy</h1>
+      <p>Last updated: December 18, 2026</p>
+      <p>This policy covers <strong>PortConduit Bridge</strong>, an open-source Chrome extension that is part of the <a href="https://github.com/dotcom07/PortConduit">PortConduit</a> project, and this website.</p>
+    </section>
+
+    <h2>Summary</h2>
+    <p>PortConduit Bridge does not collect, sell or share personal data. It sends no data to the developer or to any third party, and it contains no analytics, advertising or telemetry. Everything it handles stays on your own Mac.</p>
+
+    <h2>What the extension does</h2>
+    <h3>Localhost helper calls</h3>
+    <p>On supported websites, a page may try to reach a Windows helper program at <code>127.0.0.1</code> or <code>localhost</code>. The extension intercepts only those loopback requests, and only for the ports and paths declared by the PortConduit modules installed on your Mac. It does not read or change any other web traffic.</p>
+    <h3>Where the data goes</h3>
+    <p>A matched request, which can include data the website sends to its helper (for example a document to view or print), is passed to the PortConduit app on the same Mac through Chrome Native Messaging (host <code>org.portconduit.bridge</code>). If you have started PortConduit's optional local server, the request may instead go to <code>http://127.0.0.1</code> on your Mac. The response goes back to the page. Nothing is sent over the internet by the extension.</p>
+    <h3>Stored data</h3>
+    <p>The extension uses <code>chrome.storage.local</code> to keep the routing rules (loopback ports and path prefixes) it receives from the local PortConduit app. It does not store browsing history, page contents, documents or credentials.</p>
+    <h3>Site access</h3>
+    <p>The extension runs on its built-in supported sites (<code>*.ac.kr</code>, <code>*.go.kr</code>, <code>*.webminwon.com</code>, <code>*.certpia.com</code>). It gets access to another site only when you enable that site from the extension popup, and you can turn that access off there at any time.</p>
+
+    <h2>This website</h2>
+    <p>This website is hosted on GitHub Pages and uses no cookies, analytics or tracking scripts. GitHub may log technical request data such as IP addresses; see the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</p>
+
+    <h2>Changes</h2>
+    <p>If this policy changes, the new version will be published on this page with a new date. The history of this page is public in the project repository.</p>
+
+    <h2>Contact</h2>
+    <p>The full source code is public at <a href="https://github.com/dotcom07/PortConduit">github.com/dotcom07/PortConduit</a>. For privacy or security questions, open an issue at <a href="https://github.com/dotcom07/PortConduit/issues">github.com/dotcom07/PortConduit/issues</a>.</p>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a href="./">Home</a>
+      <a href="https://github.com/dotcom07/PortConduit/blob/main/LICENSE">MIT or Apache 2.0</a>
+    </div>
+  </footer>
+</body>
+</html>
