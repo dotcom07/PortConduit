@@ -15,12 +15,21 @@ The extension is **not hardcoded to a single Windows app or website**:
 
 See [docs/privacy.md](../docs/privacy.md). PortConduit Bridge collects zero user data and makes zero external network requests.
 
-## Load unpacked (local development / preview)
+## Install from Chrome Web Store (recommended)
+
+1. Install **[PortConduit Bridge](https://chromewebstore.google.com/detail/ccocdilknjamilicicfelonicafkpjom)** from the Chrome Web Store (Extension ID: `ccocdilknjamilicicfelonicafkpjom`).
+2. In `PortConduit.app`, open **Modules & Browser** and click **Connect Native Messaging**, or run:
+   ```sh
+   portconduit native-host install
+   ```
+3. Click the **PortConduit Bridge** toolbar icon to confirm **Connected via Chrome Native Messaging** and inspect all discovered bridge modules.
+
+## Load unpacked (local development)
 
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top-right toggle).
-3. Click **Load unpacked** and select this `extension/` folder (or click **Reveal Extension Folder in Finder** in `PortConduit.app`).
-4. Paste the 32-character Extension ID into `PortConduit.app` (**Modules & Browser** -> **Register Native Messaging**), or run:
+3. Click **Load unpacked** and select this `extension/` folder (or use **Advanced / Developer options → Reveal Extension Folder in Finder** in `PortConduit.app`).
+4. Register the unpacked extension ID:
    ```sh
    portconduit native-host install --extension-id <YOUR_32_CHAR_EXTENSION_ID>
    ```

@@ -44,11 +44,12 @@ What `portconduit setup digitalzone-reportx` does (all state is stored under ign
 
 ### Connect Chrome (zero background server via Native Messaging)
 
-1. Load [extension/](../../extension/README.md) in `chrome://extensions` (**Developer mode** → **Load unpacked**).
-2. Register the Native Messaging host using the extension ID shown in the extension popup:
+1. Install **[PortConduit Bridge](https://chromewebstore.google.com/detail/ccocdilknjamilicicfelonicafkpjom)** from the Chrome Web Store.
+2. Click **Connect Native Messaging** in `PortConduit.app` (**Modules & Browser**), or run:
    ```sh
-   ./local/bin/portconduit native-host install --extension-id <YOUR_EXTENSION_ID>
+   ./local/bin/portconduit native-host install
    ```
+   *(Defaults to the official Chrome Web Store ID `ccocdilknjamilicicfelonicafkpjom`. For unpacked local development builds, pass `--extension-id <YOUR_EXTENSION_ID>`.)*
 3. Open your certificate viewing link in Chrome — `REPORTX.exe` launches on demand with no persistent terminal or open TCP port.
 
 *(Optional HTTP fallback: run `./local/bin/portconduit serve` to listen on `http://127.0.0.1:65432`.)*

@@ -1,7 +1,10 @@
 use portconduit::{
     bridge::{BridgeConfig, serve_http},
     manifest::{ModuleManifest, discover_modules, load_module},
-    native_host::{NativeHostRouter, install_native_host, run_native_host, uninstall_native_host},
+    native_host::{
+        NativeHostRouter, OFFICIAL_EXTENSION_ID, install_native_host, run_native_host,
+        uninstall_native_host,
+    },
     patch::{
         InstallMode, PrinterSetupChoice, configure_printer_for_prefix, install_generic_exe,
         install_module, setup_module,
@@ -94,8 +97,9 @@ COMMANDS:
   native-host [--module digitalzone-reportx] [--wine <path>] [--prefix <path>] [--debug]
       Run the Chrome Native Messaging stdio host (invoked on demand by Chrome).
 
-  native-host install --extension-id <32-char-id> [--binary <path>]
+  native-host install [--extension-id <32-char-id>] [--binary <path>]
       Register org.portconduit.bridge for Chrome/Edge/Brave/Arc/Whale.
+      Defaults to the published Chrome Web Store ID (ccocdilknjamilicicfelonicafkpjom).
 
   native-host uninstall
       Remove registered Native Messaging host manifests.
@@ -731,6 +735,15 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
                 };
                 let state = default_state_root();
                 let written = install_native_host(&ext_ids, &binary, &state)?;
+                let registered_ids = if ext_ids.is_empty() {
+                    vec![OFFICIAL_EXTENSION_ID.to_string()]
+                } else {
+                    ext_ids
+                };
+                println!(
+                    "Allowed Chrome extension ID(s): {}",
+                    registered_ids.join(", ")
+                );
                 for path in written {
                     println!("Installed Native Messaging manifest: {}", path.display());
                 }

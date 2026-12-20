@@ -249,9 +249,15 @@ struct ContainersTabView: View {
 }
 
 struct ModulesTabView: View {
+    private static let chromeWebStoreURL = URL(
+        string: "https://chromewebstore.google.com/detail/ccocdilknjamilicicfelonicafkpjom"
+    )!
+    private static let officialExtensionID = "ccocdilknjamilicicfelonicafkpjom"
+
     @EnvironmentObject var state: AppState
     @State private var installMode: UIInstallMode = .interactive
     @State private var extensionID: String = ""
+    @State private var showAdvancedBridgeOptions = false
 
     var body: some View {
         ScrollView {
@@ -324,39 +330,29 @@ struct ModulesTabView: View {
 
                 GroupBox("Chrome Extension & Native Messaging (Zero Background Server)") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Load the PortConduit MV3 extension in chrome://extensions (Developer mode → Load unpacked), copy its 32-character Extension ID, and register Native Messaging once.")
+                        Text("Install PortConduit Bridge from the Chrome Web Store, then click Connect Native Messaging once. No Developer mode or Extension ID copy-paste required.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
 
                         HStack {
-                            Button("Reveal Extension Folder in Finder") {
-                                if let ext = ConduitCLI.resolveExtensionDir() {
-                                    NSWorkspace.shared.open(ext)
-                                } else {
-                                    state.lastError = "Could not locate extension/ directory."
-                                }
+                            Button {
+                                NSWorkspace.shared.open(Self.chromeWebStoreURL)
+                            } label: {
+                                Label("Install from Chrome Web Store", systemImage: "safari")
                             }
-                            Button(state.isHttpBridgeRunning ? "Stop Local HTTP Fallback (65432)" : "Start Local HTTP Fallback (65432)") {
-                                state.toggleHttpBridge()
-                            }
-                        }
 
-                        HStack {
-                            TextField("32-character Chrome Extension ID", text: $extensionID)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Register Native Messaging") {
-                                let id = extensionID.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Button("Connect Native Messaging") {
                                 Task {
                                     await state.runAction(
                                         label: "Registering Chrome Native Messaging...",
-                                        arguments: ["native-host", "install", "--extension-id", id]
+                                        arguments: ["native-host", "install"]
                                     )
                                 }
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(state.isBusy || extensionID.trimmingCharacters(in: .whitespacesAndNewlines).count != 32)
+                            .disabled(state.isBusy)
 
-                            Button("Uninstall") {
+                            Button("Disconnect") {
                                 Task {
                                     await state.runAction(
                                         label: "Removing Native Messaging manifests...",
@@ -366,6 +362,45 @@ struct ModulesTabView: View {
                             }
                             .disabled(state.isBusy)
                         }
+
+                        Text("Official Extension ID: \(Self.officialExtensionID)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+
+                        DisclosureGroup("Advanced / Developer options", isExpanded: $showAdvancedBridgeOptions) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    TextField("Custom 32-character unpacked Extension ID", text: $extensionID)
+                                        .textFieldStyle(.roundedBorder)
+                                    Button("Register Custom ID") {
+                                        let id = extensionID.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        Task {
+                                            await state.runAction(
+                                                label: "Registering custom Chrome Extension ID...",
+                                                arguments: ["native-host", "install", "--extension-id", id]
+                                            )
+                                        }
+                                    }
+                                    .disabled(state.isBusy || extensionID.trimmingCharacters(in: .whitespacesAndNewlines).count != 32)
+                                }
+
+                                HStack {
+                                    Button("Reveal Extension Folder in Finder") {
+                                        if let ext = ConduitCLI.resolveExtensionDir() {
+                                            NSWorkspace.shared.open(ext)
+                                        } else {
+                                            state.lastError = "Could not locate extension/ directory."
+                                        }
+                                    }
+                                    Button(state.isHttpBridgeRunning ? "Stop Local HTTP Fallback (65432)" : "Start Local HTTP Fallback (65432)") {
+                                        state.toggleHttpBridge()
+                                    }
+                                }
+                            }
+                            .padding(.top, 6)
+                        }
+                        .font(.callout)
                     }
                     .padding(6)
                 }

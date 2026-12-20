@@ -14,6 +14,9 @@ use std::{
 };
 
 pub const NATIVE_HOST_NAME: &str = "org.portconduit.bridge";
+pub const OFFICIAL_EXTENSION_ID: &str = "ccocdilknjamilicicfelonicafkpjom";
+pub const CHROME_WEB_STORE_URL: &str =
+    "https://chromewebstore.google.com/detail/ccocdilknjamilicicfelonicafkpjom";
 
 #[derive(Debug, Clone)]
 pub struct NativeRoute {
@@ -342,10 +345,14 @@ pub fn install_native_host(
     binary_path: &Path,
     state_dir: &Path,
 ) -> Result<Vec<PathBuf>, String> {
-    if extension_ids.is_empty() {
-        return Err("At least one Chrome extension ID is required (--extension-id <id>).".into());
-    }
-    for id in extension_ids {
+    let owned_default;
+    let effective_ids: &[String] = if extension_ids.is_empty() {
+        owned_default = vec![OFFICIAL_EXTENSION_ID.to_string()];
+        &owned_default
+    } else {
+        extension_ids
+    };
+    for id in effective_ids {
         if id.len() != 32 || !id.chars().all(|c| c.is_ascii_lowercase()) {
             return Err(format!(
                 "Invalid Chrome extension ID `{id}` (expected 32 lowercase ASCII letters)."
@@ -376,7 +383,7 @@ pub fn install_native_host(
         description: "PortConduit native macOS bridge for launching Wine helper apps from Chromium extensions",
         path: wrapper_path.to_string_lossy().into_owned(),
         host_type: "stdio",
-        allowed_origins: extension_ids
+        allowed_origins: effective_ids
             .iter()
             .map(|id| format!("chrome-extension://{id}/"))
             .collect(),
@@ -481,5 +488,16 @@ paths = ["/PING"]
         let bad = br#"{"type":"PORTCONDUIT_BRIDGE_FETCH","url":"http://127.0.0.1:9999/OTHER","method":"GET"}"#;
         let bad_reply = handle_native_payload(&router, bad);
         assert_eq!(bad_reply["status"], 404);
+    }
+
+    #[test]
+    fn official_extension_id_is_valid_chrome_id() {
+        assert_eq!(OFFICIAL_EXTENSION_ID.len(), 32);
+        assert!(
+            OFFICIAL_EXTENSION_ID
+                .chars()
+                .all(|c| c.is_ascii_lowercase())
+        );
+        assert!(CHROME_WEB_STORE_URL.ends_with(OFFICIAL_EXTENSION_ID));
     }
 }

@@ -31,8 +31,10 @@ open ./local/dist/PortConduit.app
 For a known module, use **Modules & Browser**. Setup replaces the module's
 container, so back up any files you need first.
 
-For websites that require a Windows viewer, check the [module catalog](../modules/README.md)
-for setup instructions and follow the [Chrome extension guide](../extension/README.md).
+For websites that require a Windows viewer, check the [module catalog](../modules/README.md),
+install **[PortConduit Bridge](https://chromewebstore.google.com/detail/ccocdilknjamilicicfelonicafkpjom)**
+from the Chrome Web Store, and click **Connect Native Messaging** in **Modules & Browser**
+(see the [Chrome extension guide](../extension/README.md)).
 
 ## Command line
 
