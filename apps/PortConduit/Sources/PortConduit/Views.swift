@@ -178,6 +178,7 @@ struct ContainersTabView: View {
     @State private var newName = ""
     @State private var newPrinterMode: UIPrinterMode = .pdf
     @State private var installMode: UIInstallMode = .interactive
+    @State private var containerToDelete: ContainerItem?
 
     var body: some View {
         ScrollView {
@@ -322,6 +323,13 @@ struct ContainersTabView: View {
                                     }
                                 }
                                 .disabled(state.isBusy)
+                                Button(role: .destructive) {
+                                    containerToDelete = container
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .help(state.t("Delete container", "컨테이너 삭제"))
+                                .disabled(state.isBusy)
                             }
                             .padding(4)
                         }
@@ -329,6 +337,29 @@ struct ContainersTabView: View {
                 }
             }
             .padding(20)
+        }
+        .alert(
+            state.t("Delete Container?", "컨테이너를 삭제할까요?"),
+            isPresented: Binding(
+                get: { containerToDelete != nil },
+                set: { if !$0 { containerToDelete = nil } }
+            ),
+            presenting: containerToDelete
+        ) { target in
+            Button(state.t("Cancel", "취소"), role: .cancel) {}
+            Button(state.t("Delete", "삭제"), role: .destructive) {
+                Task {
+                    await state.runAction(
+                        label: state.t("Deleting container \(target.name)...", "컨테이너 '\(target.name)' 삭제 중..."),
+                        arguments: ["container", "delete", target.name, "--confirm"]
+                    )
+                }
+            }
+        } message: { target in
+            Text(state.t(
+                "This permanently deletes '\(target.name)' and its virtual Windows C: drive (\(target.driveC)).",
+                "'\(target.name)' 컨테이너와 내부 가상 Windows C: 드라이브(\(target.driveC))가 영구 삭제됩니다."
+            ))
         }
     }
 }
@@ -602,43 +633,50 @@ struct PrintersTabView: View {
                     }
                 }
 
-                HStack {
-                    Text(state.t("Target Container:", "대상 컨테이너:")).font(.callout.weight(.medium))
-                    Picker(state.t("Container", "컨테이너"), selection: $state.selectedPrinterContainer) {
-                        if state.containers.isEmpty {
-                            Text("digitalzone-reportx").tag("digitalzone-reportx")
-                        } else {
+                if state.containers.isEmpty {
+                    ContentUnavailableView(
+                        state.t("No Containers Yet", "아직 컨테이너가 없습니다"),
+                        systemImage: "printer",
+                        description: Text(state.t(
+                            "Create a container or install a module first, then attach PDF Auto-Save or a printer here.",
+                            "먼저 컨테이너를 만들거나 모듈을 설치한 뒤 PDF 자동 저장 또는 프린터를 연결해 주세요."
+                        ))
+                    )
+                } else {
+                    HStack {
+                        Text(state.t("Target Container:", "대상 컨테이너:")).font(.callout.weight(.medium))
+                        Picker(state.t("Container", "컨테이너"), selection: $state.selectedPrinterContainer) {
                             ForEach(state.containers) { c in
                                 Text(c.name).tag(c.name)
                             }
                         }
-                    }
-                    .frame(width: 240)
-                    .onChange(of: state.selectedPrinterContainer) { _, _ in
-                        Task { await state.refreshPrinters() }
-                    }
-                }
-
-                GroupBox(state.t(
-                    "Registered Wine Printers in `\(state.selectedPrinterContainer)`",
-                    "'\(state.selectedPrinterContainer)'에 등록된 Wine 프린터"
-                )) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        let list = state.printerInfo?.winePrinters ?? []
-                        if list.isEmpty {
-                            Text(state.t(
-                                "No Wine printers registered in this container yet.",
-                                "이 컨테이너에 등록된 Wine 프린터가 없습니다."
-                            ))
-                            .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(list, id: \.self) { p in
-                                Label(p, systemImage: "printer.fill")
-                            }
+                        .frame(width: 240)
+                        .onChange(of: state.selectedPrinterContainer) { _, _ in
+                            Task { await state.refreshPrinters() }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(4)
+
+                    GroupBox(state.t(
+                        "Registered Printers in `\(state.selectedPrinterContainer)`",
+                        "'\(state.selectedPrinterContainer)'에 등록된 프린터"
+                    )) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            let list = state.printerInfo?.winePrinters ?? []
+                            if list.isEmpty {
+                                Text(state.t(
+                                    "No printers registered in this container yet.",
+                                    "이 컨테이너에 등록된 프린터가 없습니다."
+                                ))
+                                .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(list, id: \.self) { p in
+                                    Label(p, systemImage: "printer.fill")
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(4)
+                    }
                 }
 
                 GroupBox(state.t("1. PDF Auto-Save (Recommended)", "1. PDF 자동 저장 (권장)")) {
@@ -687,7 +725,7 @@ struct PrintersTabView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(state.isBusy)
+                        .disabled(state.isBusy || state.containers.isEmpty)
                     }
                     .padding(6)
                 }
@@ -726,7 +764,7 @@ struct PrintersTabView: View {
                                     )
                                 }
                             }
-                            .disabled(state.isBusy)
+                            .disabled(state.isBusy || state.containers.isEmpty)
                         }
                     }
                     .padding(6)
@@ -759,7 +797,7 @@ struct PrintersTabView: View {
                                 )
                             }
                         }
-                        .disabled(state.isBusy)
+                        .disabled(state.isBusy || state.containers.isEmpty)
                     }
                     .padding(.top, 6)
                 }
