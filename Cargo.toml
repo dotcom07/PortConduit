@@ -1,6 +1,6 @@
 [package]
 name = "portconduit"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 edition = "2024"
 description = "macOS toolkit for running general Windows EXEs under Wine with composable patches, printing, and browser bridges"
 license = "MIT OR Apache-2.0"

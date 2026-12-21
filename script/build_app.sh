@@ -8,7 +8,7 @@ APP_SRC="$REPO_ROOT/apps/PortConduit"
 DIST_DIR="$REPO_ROOT/local/dist"
 APP_BUNDLE="$DIST_DIR/PortConduit.app"
 
-APP_VERSION="${PORTCONDUIT_APP_VERSION:-0.1.0-alpha.5}"
+APP_VERSION="${PORTCONDUIT_APP_VERSION:-0.1.0-alpha.6}"
 
 echo "==> [1/3] Building Rust CLI (portconduit ${APP_VERSION})..."
 PORTCONDUIT_BUILD_VERSION="$APP_VERSION" cargo build --release --manifest-path "$REPO_ROOT/Cargo.toml"
