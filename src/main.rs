@@ -16,7 +16,7 @@ use portconduit::{
     },
     printer::{
         DEFAULT_PDF_PRINTER_NAME, DEFAULT_TCP_PRINTER_NAME, PrintSinkConfig, PrintSinkMode,
-        build_pipe_port_command, install_wine_printer, list_cups_printer_names, list_printers,
+        build_pipe_port_command, install_wine_printer, list_cups_printers, list_printers,
         list_wine_printer_names, run_print_sink,
     },
     runtime::{
@@ -826,9 +826,12 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
                     let prefix =
                         prefix_opt.unwrap_or_else(|| default_prefix_for("digitalzone-reportx"));
                     if json_out {
+                        let cups = list_cups_printers();
+                        let cups_names: Vec<String> = cups.iter().map(|p| p.name.clone()).collect();
                         let out = json!({
                             "prefix": prefix.to_string_lossy(),
-                            "cups_printers": list_cups_printer_names(),
+                            "cups_printers": cups_names,
+                            "cups_printer_details": cups,
                             "wine_printers": list_wine_printer_names(&prefix),
                         });
                         println!(

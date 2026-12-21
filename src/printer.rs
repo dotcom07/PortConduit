@@ -3,6 +3,7 @@ use crate::{
     prefix::{configure_wine_cmd, ensure_prefix, kill_wineserver},
     runtime::{OFFICIAL_MACOS_GS_PKG_PAGE, WineRuntime, detect_gs},
 };
+use serde::Serialize;
 use std::{
     env, fs,
     io::{self, Read, Write},
@@ -330,24 +331,49 @@ pub fn install_wine_printer(
     Ok(())
 }
 
-/// Returns macOS CUPS printer names reported by `lpstat -p`.
-pub fn list_cups_printer_names() -> Vec<String> {
-    let Ok(out) = Command::new("/usr/bin/lpstat").arg("-p").output() else {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CupsPrinterInfo {
+    pub name: String,
+    pub display_name: String,
+}
+
+/// Parses `lpstat -l -p` output into queue IDs paired with human-readable descriptions.
+pub fn parse_lpstat_long_printers(output: &str) -> Vec<CupsPrinterInfo> {
+    let mut printers: Vec<CupsPrinterInfo> = Vec::new();
+    for line in output.lines() {
+        if let Some(rest) = line.strip_prefix("printer ")
+            && let Some(name) = rest.split_whitespace().next()
+        {
+            printers.push(CupsPrinterInfo {
+                name: name.to_string(),
+                display_name: name.to_string(),
+            });
+        } else if let Some(desc) = line.trim_start().strip_prefix("Description:")
+            && let Some(last) = printers.last_mut()
+        {
+            let trimmed = desc.trim();
+            if !trimmed.is_empty() {
+                last.display_name = trimmed.to_string();
+            }
+        }
+    }
+    printers
+}
+
+/// Returns macOS CUPS printers with queue IDs and human-readable display names.
+pub fn list_cups_printers() -> Vec<CupsPrinterInfo> {
+    let Ok(out) = Command::new("/usr/bin/lpstat").args(["-l", "-p"]).output() else {
         return Vec::new();
     };
     if !out.status.success() {
         return Vec::new();
     }
-    let s = String::from_utf8_lossy(&out.stdout);
-    let mut names = Vec::new();
-    for line in s.lines() {
-        if let Some(rest) = line.strip_prefix("printer ")
-            && let Some(name) = rest.split_whitespace().next()
-        {
-            names.push(name.to_string());
-        }
-    }
-    names
+    parse_lpstat_long_printers(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Returns macOS CUPS printer queue IDs reported by `lpstat -p`.
+pub fn list_cups_printer_names() -> Vec<String> {
+    list_cups_printers().into_iter().map(|p| p.name).collect()
 }
 
 /// Returns registered Wine printer names from `<prefix>/system.reg`.
@@ -373,13 +399,17 @@ pub fn list_wine_printer_names(prefix: &Path) -> Vec<String> {
 
 /// Lists macOS CUPS printers and Wine registry printers for a prefix.
 pub fn list_printers(prefix: &Path) {
-    println!("=== macOS CUPS printers (lpstat -p) ===");
-    let cups = list_cups_printer_names();
+    println!("=== macOS CUPS printers (lpstat -l -p) ===");
+    let cups = list_cups_printers();
     if cups.is_empty() {
         println!("  (none)");
     } else {
-        for name in cups {
-            println!("  {name}");
+        for p in cups {
+            if p.display_name == p.name {
+                println!("  {}", p.name);
+            } else {
+                println!("  {} ({})", p.display_name, p.name);
+            }
         }
     }
 
@@ -432,5 +462,21 @@ mod tests {
         .unwrap();
         assert!(!tcp_cmd.contains(','));
         assert!(tcp_cmd.contains("--mode tcp --target '127.0.0.1:9100'"));
+    }
+
+    #[test]
+    fn parses_lpstat_long_descriptions_with_unicode() {
+        let sample = "\
+printer Canon_MF645C__home_ is idle.  enabled since Mon Jan  1 00:00:00 2026
+\tForm mounted:
+\tDescription: Canon MF645C (거실)
+printer Plain_Queue is idle.
+";
+        let list = parse_lpstat_long_printers(sample);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].name, "Canon_MF645C__home_");
+        assert_eq!(list[0].display_name, "Canon MF645C (거실)");
+        assert_eq!(list[1].name, "Plain_Queue");
+        assert_eq!(list[1].display_name, "Plain_Queue");
     }
 }

@@ -58,14 +58,34 @@ struct ContainerItem: Codable, Identifiable {
     }
 }
 
+struct CupsPrinterItem: Codable, Identifiable, Equatable {
+    var id: String { name }
+    let name: String
+    let displayName: String
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case displayName = "display_name"
+    }
+}
+
 struct PrinterListResult: Codable {
     let prefix: String
     let cupsPrinters: [String]
+    let cupsPrinterDetails: [CupsPrinterItem]?
     let winePrinters: [String]
+
+    var resolvedCupsPrinters: [CupsPrinterItem] {
+        if let details = cupsPrinterDetails, !details.isEmpty {
+            return details
+        }
+        return cupsPrinters.map { CupsPrinterItem(name: $0, displayName: $0) }
+    }
 
     enum CodingKeys: String, CodingKey {
         case prefix
         case cupsPrinters = "cups_printers"
+        case cupsPrinterDetails = "cups_printer_details"
         case winePrinters = "wine_printers"
     }
 }

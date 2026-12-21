@@ -693,24 +693,24 @@ struct PrintersTabView: View {
 
                 GroupBox(state.t("2. Physical macOS Printer (CUPS)", "2. macOS 실제 프린터 (CUPS)")) {
                     HStack {
-                        let cups = state.printerInfo?.cupsPrinters ?? []
+                        let cups = state.printerInfo?.resolvedCupsPrinters ?? []
                         if cups.isEmpty {
                             Text(state.t("No macOS CUPS printers detected.", "감지된 macOS CUPS 프린터가 없습니다."))
                                 .foregroundStyle(.secondary)
                         } else {
                             Picker(state.t("macOS Printer", "macOS 프린터"), selection: $selectedCupsPrinter) {
-                                ForEach(cups, id: \.self) { name in
-                                    Text(name).tag(name)
+                                ForEach(cups) { printer in
+                                    Text(printer.displayName).tag(printer.name)
                                 }
                             }
                             .onAppear {
                                 if selectedCupsPrinter.isEmpty, let first = cups.first {
-                                    selectedCupsPrinter = first
+                                    selectedCupsPrinter = first.name
                                 }
                             }
                             Button(state.t("Attach CUPS Printer", "CUPS 프린터 연결")) {
                                 let container = state.selectedPrinterContainer
-                                let target = selectedCupsPrinter.isEmpty ? (cups.first ?? "") : selectedCupsPrinter
+                                let target = selectedCupsPrinter.isEmpty ? (cups.first?.name ?? "") : selectedCupsPrinter
                                 guard !target.isEmpty else { return }
                                 Task {
                                     await state.runAction(
