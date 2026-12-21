@@ -3,18 +3,25 @@ import Foundation
 import SwiftUI
 
 enum UIInstallMode: String, CaseIterable, Identifiable {
-    case interactive = "Interactive Wizard"
-    case silent = "Silent (/VERYSILENT)"
+    case interactive
+    case silent
 
     var id: String { rawValue }
     var cliFlag: String { self == .interactive ? "--interactive" : "--silent" }
+
+    func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .interactive: return lang.pick("Interactive Wizard", "설치 마법사 창")
+        case .silent: return lang.pick("Silent (/VERYSILENT)", "자동 설치 (/VERYSILENT)")
+        }
+    }
 }
 
 enum UIPrinterMode: String, CaseIterable, Identifiable {
-    case pdf = "PDF Auto-Save"
-    case none = "No Printer"
-    case tcp = "TCP 9100 (EXE Bridge)"
-    case cups = "macOS Physical Printer"
+    case pdf
+    case none
+    case tcp
+    case cups
 
     var id: String { rawValue }
     var cliValue: String {
@@ -25,10 +32,23 @@ enum UIPrinterMode: String, CaseIterable, Identifiable {
         case .cups: return "cups"
         }
     }
+
+    func title(_ lang: AppLanguage) -> String {
+        switch self {
+        case .pdf: return lang.pick("PDF Auto-Save", "PDF 자동 저장")
+        case .none: return lang.pick("No Printer", "프린터 없음")
+        case .tcp: return lang.pick("TCP 9100 (EXE Bridge)", "TCP 9100 (EXE 연동)")
+        case .cups: return lang.pick("macOS Physical Printer", "macOS 실제 프린터")
+        }
+    }
 }
 
 @MainActor
 final class AppState: ObservableObject {
+    @Published var language: AppLanguage = AppLanguage.loadSaved() {
+        didSet { language.save() }
+    }
+
     @Published var runtime: RuntimeStatus?
     @Published var modules: [ModuleItem] = []
     @Published var containers: [ContainerItem] = []
@@ -50,6 +70,10 @@ final class AppState: ObservableObject {
 
     var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    }
+
+    func t(_ en: String, _ ko: String) -> String {
+        language.pick(en, ko)
     }
 
     var isHttpBridgeRunning: Bool {
@@ -114,7 +138,7 @@ final class AppState: ObservableObject {
         else {
             if !silent {
                 let msg = out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                lastError = msg.isEmpty ? "Failed checking for updates." : msg
+                lastError = msg.isEmpty ? t("Failed checking for updates.", "업데이트 확인에 실패했습니다.") : msg
             }
             return
         }
@@ -122,9 +146,15 @@ final class AppState: ObservableObject {
         updateCheck = check
         if check.updateAvailable {
             updateBannerDismissed = false
-            appendLog("[update] New version available: \(check.currentVersion) -> \(check.latestTag)\n")
+            appendLog(t(
+                "[update] New version available: \(check.currentVersion) -> \(check.latestTag)\n",
+                "[업데이트] 새 버전이 있습니다: \(check.currentVersion) -> \(check.latestTag)\n"
+            ))
         } else if !silent {
-            appendLog("[update] PortConduit \(check.currentVersion) is up to date (latest: \(check.latestTag)).\n")
+            appendLog(t(
+                "[update] PortConduit \(check.currentVersion) is up to date (latest: \(check.latestTag)).\n",
+                "[업데이트] 현재 최신 버전입니다 (\(check.currentVersion), 최신: \(check.latestTag)).\n"
+            ))
         }
     }
 
@@ -132,7 +162,7 @@ final class AppState: ObservableObject {
         guard !isBusy, !isStagingUpdate else { return }
         isStagingUpdate = true
         isBusy = true
-        busyLabel = "Downloading & verifying update..."
+        busyLabel = t("Downloading & verifying update...", "업데이트 다운로드 및 검증 중...")
         lastError = nil
         appendLog("\n$ portconduit update --stage --json\n")
 
@@ -145,12 +175,15 @@ final class AppState: ObservableObject {
               let staged = try? JSONDecoder().decode(StagedUpdate.self, from: data)
         else {
             let msg = out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            lastError = msg.isEmpty ? "Failed downloading update." : msg
+            lastError = msg.isEmpty ? t("Failed downloading update.", "업데이트 다운로드에 실패했습니다.") : msg
             appendLog("[update failed]\n")
             return
         }
 
-        appendLog("[update] Verified SHA-256 and code signature for \(staged.check.latestTag). Relaunching...\n")
+        appendLog(t(
+            "[update] Verified SHA-256 and code signature for \(staged.check.latestTag). Relaunching...\n",
+            "[업데이트] \(staged.check.latestTag) SHA-256 및 서명 검증 완료. 앱을 재실행합니다...\n"
+        ))
         ConduitCLI.installStagedUpdateAndRelaunch(staged)
         NSApplication.shared.terminate(nil)
     }

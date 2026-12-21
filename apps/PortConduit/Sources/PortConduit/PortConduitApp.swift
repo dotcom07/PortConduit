@@ -17,7 +17,7 @@ struct PortConduitApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") {
+                Button(state.t("Check for Updates…", "업데이트 확인…")) {
                     NotificationCenter.default.post(name: .portconduitCheckForUpdates, object: nil)
                 }
             }
