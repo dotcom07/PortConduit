@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum SidebarTab: String, CaseIterable, Identifiable {
     case home
     case printing
+    case updates
     case advanced
 
     var id: String { rawValue }
@@ -12,6 +13,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house"
         case .printing: return "printer"
+        case .updates: return "arrow.down.circle"
         case .advanced: return "slider.horizontal.3"
         }
     }
@@ -20,6 +22,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return lang.pick("Home", "홈")
         case .printing: return lang.pick("Printing & PDF", "인쇄 및 PDF")
+        case .updates: return lang.pick("Updates", "업데이트")
         case .advanced: return lang.pick("Advanced", "고급")
         }
     }
@@ -32,7 +35,16 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(SidebarTab.allCases, selection: $selectedTab) { tab in
-                Label(tab.title(state.language), systemImage: tab.icon).tag(tab)
+                HStack {
+                    Label(tab.title(state.language), systemImage: tab.icon)
+                    if tab == .updates && state.updateCheck?.updateAvailable == true {
+                        Spacer()
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 8, height: 8)
+                    }
+                }
+                .tag(tab)
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 170, ideal: 185)
@@ -86,6 +98,8 @@ struct RootView: View {
                         HomeTabView()
                     case .printing:
                         PrintingTabView()
+                    case .updates:
+                        UpdatesTabView()
                     case .advanced:
                         AdvancedTabView()
                     }
@@ -171,7 +185,7 @@ struct RootView: View {
             state.scanDownloadsForModules()
         }
         .onReceive(NotificationCenter.default.publisher(for: .portconduitCheckForUpdates)) { _ in
-            selectedTab = .advanced
+            selectedTab = .updates
             Task { await state.checkForUpdates(silent: false) }
         }
         .sheet(item: $state.pendingDrop) { drop in
@@ -891,7 +905,88 @@ struct PrintingTabView: View {
     }
 }
 
-// MARK: - Advanced Tab (Power-User Containers, Runtime, Updates, Developer Tools)
+// MARK: - Updates Tab
+
+struct UpdatesTabView: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(state.t("App Updates", "앱 업데이트"))
+                    .font(.title2.bold())
+                Text(state.t(
+                    "Updates verify SHA256SUMS.txt, bundle identifier, and code signature before replacing PortConduit.app in place. Your installed apps and Chrome bridge stay intact.",
+                    "업데이트 전 SHA256SUMS.txt, 번들 ID, 코드 서명을 검증한 뒤 앱을 안전하게 교체합니다. 설치된 앱과 Chrome 연결 설정은 그대로 유지됩니다."
+                ))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(state.t("Installed version: \(state.appVersion)", "설치된 버전: \(state.appVersion)"))
+                                    .font(.headline)
+                                if let check = state.updateCheck {
+                                    Text(check.updateAvailable
+                                        ? state.t("New version available: \(check.latestTag)", "새 버전이 있습니다: \(check.latestTag)")
+                                        : state.t("You are on the latest version (\(check.latestTag)).", "최신 버전을 사용 중입니다 (\(check.latestTag))."))
+                                        .font(.callout)
+                                        .foregroundColor(check.updateAvailable ? .accentColor : .green)
+                                } else {
+                                    Text(state.t("Click Check for Updates to query GitHub Releases.", "업데이트 확인 버튼을 눌러 최신 릴리즈를 확인하세요."))
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+
+                        HStack(spacing: 10) {
+                            Button(state.isCheckingUpdate
+                                ? state.t("Checking…", "확인 중…")
+                                : state.t("Check for Updates", "업데이트 확인"))
+                            {
+                                Task { await state.checkForUpdates(silent: false) }
+                            }
+                            .disabled(state.isCheckingUpdate || state.isBusy)
+
+                            if let check = state.updateCheck, check.updateAvailable {
+                                if check.inPlaceSupported {
+                                    Button(state.t(
+                                        "Update to \(check.latestTag) & Relaunch…",
+                                        "\(check.latestTag)로 업데이트 후 재실행…"
+                                    )) {
+                                        state.confirmAppUpdate = true
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(state.isBusy || state.isStagingUpdate)
+                                } else if let url = URL(string: check.releaseURL) {
+                                    Button(state.t("Open Release Page", "릴리즈 페이지 열기")) {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                }
+                            }
+
+                            if let check = state.updateCheck, let url = URL(string: check.releaseURL) {
+                                Button(state.t("Release Notes", "변경 내역")) {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                }
+            }
+            .padding(22)
+        }
+    }
+}
+
+// MARK: - Advanced Tab (Power-User Containers, Runtime, Developer Tools)
 
 struct AdvancedTabView: View {
     @EnvironmentObject var state: AppState
@@ -1006,53 +1101,7 @@ struct AdvancedTabView: View {
                     .padding(6)
                 }
 
-                // 2. App Updates
-                GroupBox(state.t("App Updates", "앱 업데이트")) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(state.t("Installed version: \(state.appVersion)", "설치된 버전: \(state.appVersion)"))
-                                .font(.callout.weight(.medium))
-                            Spacer()
-                            if let check = state.updateCheck {
-                                Text(check.updateAvailable
-                                    ? state.t("Update available: \(check.latestTag)", "업데이트 가능: \(check.latestTag)")
-                                    : state.t("Up to date (\(check.latestTag))", "최신 버전 (\(check.latestTag))"))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundColor(check.updateAvailable ? .accentColor : .green)
-                            }
-                        }
-                        HStack {
-                            Button(state.isCheckingUpdate
-                                ? state.t("Checking…", "확인 중…")
-                                : state.t("Check for Updates", "업데이트 확인"))
-                            {
-                                Task { await state.checkForUpdates(silent: false) }
-                            }
-                            .disabled(state.isCheckingUpdate || state.isBusy)
-
-                            if let check = state.updateCheck, check.updateAvailable {
-                                if check.inPlaceSupported {
-                                    Button(state.t(
-                                        "Update to \(check.latestTag) & Relaunch…",
-                                        "\(check.latestTag)로 업데이트 후 재실행…"
-                                    )) {
-                                        state.confirmAppUpdate = true
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(state.isBusy || state.isStagingUpdate)
-                                } else if let url = URL(string: check.releaseURL) {
-                                    Button(state.t("Open Release Page", "릴리즈 페이지 열기")) {
-                                        NSWorkspace.shared.open(url)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(6)
-                }
-
-                // 3. Runtime & PDF Engine Details
+                // 2. Runtime & PDF Engine Details
                 GroupBox(state.t("Runtime & PDF Engine", "런타임 및 PDF 엔진 상세")) {
                     VStack(alignment: .leading, spacing: 8) {
                         if let rt = state.runtime {
