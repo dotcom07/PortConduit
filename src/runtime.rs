@@ -14,6 +14,9 @@ pub const DEFAULT_RUNTIME_VERSION: &str = "v0.1.0-alpha.4";
 pub const DEFAULT_RUNTIME_NAME: &str = "cellar-wine-11.0-cx26";
 pub const DEFAULT_RUNTIME_ASSET: &str = "cellar-wine-11.0-cx26.tar.xz";
 pub const OFFICIAL_MACOS_GS_PKG_PAGE: &str = "https://pages.uoregon.edu/koch/";
+pub const DEFAULT_GS_ARCHIVE_URL: &str = "https://github.com/dotcom07/PortConduit/releases/download/gs-10.05.0/portconduit-gs-10.05.0-macos-arm64.tar.gz";
+pub const DEFAULT_GS_ARCHIVE_SHA256: &str =
+    "9769f14e3d765a8d144cf9404eca132a8d704481b2d540971c44533d67b14679";
 
 #[derive(Debug, Clone)]
 pub struct WineRuntime {
@@ -421,9 +424,16 @@ pub fn install_gs(
     }
 
     let env_url = env::var("PORTCONDUIT_GS_URL").ok();
-    let url = archive_url.or(env_url.as_deref());
     let env_sha = env::var("PORTCONDUIT_GS_SHA256").ok();
-    let sha = expected_sha256.or(env_sha.as_deref());
+    let use_builtin_default = archive_url.is_none()
+        && env_url.is_none()
+        && cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let url = archive_url
+        .or(env_url.as_deref())
+        .or(use_builtin_default.then_some(DEFAULT_GS_ARCHIVE_URL));
+    let sha = expected_sha256
+        .or(env_sha.as_deref())
+        .or(use_builtin_default.then_some(DEFAULT_GS_ARCHIVE_SHA256));
 
     if let Some(url) = url {
         let root = dest_root

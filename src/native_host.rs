@@ -11,6 +11,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub const NATIVE_HOST_NAME: &str = "org.portconduit.bridge";
@@ -163,6 +164,23 @@ pub fn write_frame<W: Write>(writer: &mut W, payload: &[u8]) -> io::Result<()> {
     writer.flush()
 }
 
+const EXTENSION_SEEN_FILE: &str = "extension_last_seen.txt";
+
+fn record_extension_handshake(state_dir: &Path) {
+    let _ = fs::create_dir_all(state_dir);
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let _ = fs::write(state_dir.join(EXTENSION_SEEN_FILE), format!("{secs}\n"));
+}
+
+/// Returns true only after the Chrome extension has actually communicated with
+/// `portconduit native-host` (proving the extension is installed AND connected).
+pub fn is_extension_connected(state_dir: &Path) -> bool {
+    is_native_host_installed() && state_dir.join(EXTENSION_SEEN_FILE).is_file()
+}
+
 pub fn handle_native_payload(router: &NativeHostRouter, raw: &[u8]) -> Value {
     let req: NativeRequest = match serde_json::from_slice(raw) {
         Ok(r) => r,
@@ -174,6 +192,8 @@ pub fn handle_native_payload(router: &NativeHostRouter, raw: &[u8]) -> Value {
             });
         }
     };
+
+    record_extension_handshake(&router.state_dir);
 
     match req.req_type.as_str() {
         "PORTCONDUIT_RULES" => {
@@ -419,6 +439,10 @@ pub fn uninstall_native_host(state_dir: &Path) -> Vec<PathBuf> {
     let wrapper = state_dir.join("portconduit-native-host.sh");
     if wrapper.exists() && fs::remove_file(&wrapper).is_ok() {
         removed.push(wrapper);
+    }
+    let seen = state_dir.join(EXTENSION_SEEN_FILE);
+    if seen.exists() {
+        let _ = fs::remove_file(&seen);
     }
     removed
 }

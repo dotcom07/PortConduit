@@ -182,7 +182,11 @@ struct RootView: View {
             await state.checkForUpdates(silent: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            state.scanDownloadsForModules()
+            if !state.isBusy {
+                Task { await state.refreshAll() }
+            } else {
+                state.scanDownloadsForModules()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .portconduitCheckForUpdates)) { _ in
             selectedTab = .updates
@@ -351,36 +355,58 @@ struct HomeTabView: View {
                             )
                             setupRow(
                                 done: rt.isNativeHostInstalled,
-                                title: state.t("Chrome browser connection", "Chrome 브라우저 연결")
+                                title: state.t("macOS Chrome bridge registration", "macOS ↔ Chrome 브릿지 등록")
+                            )
+                            setupRow(
+                                done: rt.isExtensionConnected,
+                                title: state.t(
+                                    "PortConduit Bridge Chrome extension installed & connected",
+                                    "Chrome 확장 프로그램 설치 및 연결 확인 (PortConduit Bridge)"
+                                )
                             )
                         }
 
+                        if state.isLocalSetupReady && !rt.isExtensionConnected {
+                            Text(state.t(
+                                "Local engines are ready! Click Install Chrome Extension, add it in Chrome, then click the extension icon once to verify connection.",
+                                "로컬 엔진 준비가 끝났습니다! 아래 'Chrome 확장 설치'를 눌러 추가한 뒤, 확장 아이콘을 한 번 누르면 연결이 자동 확인됩니다."
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+
                         HStack(spacing: 10) {
-                            Button {
-                                Task { await state.prepareEnvironmentOneClick() }
-                            } label: {
-                                Label(
-                                    state.t("Set Up Automatically", "한 번에 준비하기"),
-                                    systemImage: "wand.and.stars"
-                                )
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(state.isBusy)
-
-                            Button {
-                                NSWorkspace.shared.open(AppState.chromeWebStoreURL)
-                            } label: {
-                                Label(
-                                    state.t("Install Chrome Extension", "Chrome 확장 설치"),
-                                    systemImage: "safari"
-                                )
+                            if !state.isLocalSetupReady {
+                                Button {
+                                    Task { await state.prepareEnvironmentOneClick() }
+                                } label: {
+                                    Label(
+                                        state.t("Set Up Automatically", "한 번에 준비하기"),
+                                        systemImage: "wand.and.stars"
+                                    )
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(state.isBusy)
                             }
 
-                            if !rt.gsInstalled && !rt.brewAvailable,
-                               let raw = rt.gsPkgURL, let url = URL(string: raw)
-                            {
-                                Button(state.t("Download PDF Engine (.pkg)", "PDF 엔진 받기 (.pkg)")) {
-                                    NSWorkspace.shared.open(url)
+                            if state.isLocalSetupReady && !rt.isExtensionConnected {
+                                Button {
+                                    NSWorkspace.shared.open(AppState.chromeWebStoreURL)
+                                } label: {
+                                    Label(
+                                        state.t("Install Chrome Extension", "Chrome 확장 설치"),
+                                        systemImage: "safari"
+                                    )
+                                }
+                                .buttonStyle(.borderedProminent)
+                            } else {
+                                Button {
+                                    NSWorkspace.shared.open(AppState.chromeWebStoreURL)
+                                } label: {
+                                    Label(
+                                        state.t("Install Chrome Extension", "Chrome 확장 설치"),
+                                        systemImage: "safari"
+                                    )
                                 }
                             }
                         }
@@ -755,23 +781,16 @@ struct PrintingTabView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             HStack {
-                                if rt.brewAvailable {
-                                    Button(state.t("Install Ghostscript Automatically", "Ghostscript 자동 설치")) {
-                                        Task {
-                                            await state.runAction(
-                                                label: state.t("Installing Ghostscript...", "Ghostscript 설치 중..."),
-                                                arguments: ["runtime", "install-pdf"]
-                                            )
-                                        }
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(state.isBusy)
-                                }
-                                Button(state.t("Download macOS .pkg Installer", "macOS .pkg 설치 파일 받기")) {
-                                    if let raw = rt.gsPkgURL, let url = URL(string: raw) {
-                                        NSWorkspace.shared.open(url)
+                                Button(state.t("Install Ghostscript Automatically", "Ghostscript 자동 설치")) {
+                                    Task {
+                                        await state.runAction(
+                                            label: state.t("Installing Ghostscript...", "Ghostscript 설치 중..."),
+                                            arguments: ["runtime", "install-pdf"]
+                                        )
                                     }
                                 }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(state.isBusy)
                                 Button(state.t("Re-check", "다시 확인")) {
                                     Task { await state.refreshAll() }
                                 }

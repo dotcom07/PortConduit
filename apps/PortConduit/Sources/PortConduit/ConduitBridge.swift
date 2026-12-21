@@ -10,9 +10,14 @@ struct RuntimeStatus: Codable {
     let brewAvailable: Bool
     let gsPkgURL: String?
     let nativeHostInstalled: Bool?
+    let extensionConnected: Bool?
 
     var isNativeHostInstalled: Bool {
         nativeHostInstalled ?? false
+    }
+
+    var isExtensionConnected: Bool {
+        extensionConnected ?? false
     }
 
     enum CodingKeys: String, CodingKey {
@@ -25,6 +30,7 @@ struct RuntimeStatus: Codable {
         case brewAvailable = "brew_available"
         case gsPkgURL = "gs_pkg_url"
         case nativeHostInstalled = "native_host_installed"
+        case extensionConnected = "extension_connected"
     }
 }
 

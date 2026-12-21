@@ -2,8 +2,8 @@ use portconduit::{
     bridge::{BridgeConfig, serve_http},
     manifest::{ModuleManifest, discover_modules, load_module},
     native_host::{
-        NativeHostRouter, OFFICIAL_EXTENSION_ID, install_native_host, is_native_host_installed,
-        run_native_host, uninstall_native_host,
+        NativeHostRouter, OFFICIAL_EXTENSION_ID, install_native_host, is_extension_connected,
+        is_native_host_installed, run_native_host, uninstall_native_host,
     },
     patch::{
         InstallMode, PrinterSetupChoice, configure_printer_for_prefix, install_generic_exe,
@@ -614,6 +614,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
                     let gs_opt = detect_gs();
                     let brew_opt = detect_brew();
                     let native_host_ok = is_native_host_installed();
+                    let extension_ok = is_extension_connected(&state);
                     if json_out {
                         let out = json!({
                             "state_root": state.to_string_lossy(),
@@ -625,6 +626,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
                             "brew_available": brew_opt.is_some(),
                             "gs_pkg_url": OFFICIAL_MACOS_GS_PKG_PAGE,
                             "native_host_installed": native_host_ok,
+                            "extension_connected": extension_ok,
                         });
                         println!(
                             "{}",

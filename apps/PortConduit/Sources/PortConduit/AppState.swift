@@ -94,6 +94,11 @@ final class AppState: ObservableObject {
 
     var isEnvironmentReady: Bool {
         guard let rt = runtime else { return false }
+        return rt.wineInstalled && rt.gsInstalled && rt.isNativeHostInstalled && rt.isExtensionConnected
+    }
+
+    var isLocalSetupReady: Bool {
+        guard let rt = runtime else { return false }
         return rt.wineInstalled && rt.gsInstalled && rt.isNativeHostInstalled
     }
 
@@ -241,7 +246,7 @@ final class AppState: ObservableObject {
             }
         }
 
-        if runtime?.gsInstalled != true, runtime?.brewAvailable == true {
+        if runtime?.gsInstalled != true {
             _ = await executeCLI(
                 label: t("Installing PDF engine (Ghostscript)...", "PDF 저장 엔진(Ghostscript) 설치 중..."),
                 arguments: ["runtime", "install-pdf"]
