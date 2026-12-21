@@ -313,6 +313,7 @@ fn run_installer(
             fs::copy(&installer_path, temp_dir.join(staged_name))
                 .map_err(|e| format!("Failed staging installer: {e}"))?;
             let setup_log = temp_dir.join("setup.log");
+            let stderr_log = temp_dir.join("installer_stderr.log");
 
             let mut cmd = Command::new(&runtime.wine_bin);
             configure_wine_cmd(&mut cmd, prefix);
@@ -334,21 +335,28 @@ fn run_installer(
             }
             cmd.args(&spec.args);
 
+            cmd.stdin(Stdio::null()).stdout(Stdio::null());
+            if let Ok(err_file) = fs::File::create(&stderr_log) {
+                cmd.stderr(Stdio::from(err_file));
+            } else {
+                cmd.stderr(Stdio::null());
+            }
+
             let mut child = cmd
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
                 .spawn()
                 .map_err(|e| format!("Failed starting installer: {e}"))?;
 
             let max_wait_secs = match mode {
                 InstallMode::Interactive => 600,
-                InstallMode::Silent => 60,
+                InstallMode::Silent => 120,
             };
+            let mut marker_seen = false;
             for _ in 0..max_wait_secs {
                 if let Some(marker) = &spec.stop_log_marker
                     && let Ok(txt) = fs::read_to_string(&setup_log)
                     && txt.contains(marker.as_str())
                 {
+                    marker_seen = true;
                     break;
                 }
                 if let Ok(Some(_)) = child.try_wait() {
@@ -359,6 +367,29 @@ fn run_installer(
             let _ = child.kill();
             let _ = child.wait();
             kill_wineserver(runtime, prefix);
+
+            if !manifest.is_installed(prefix) {
+                let mut detail = String::new();
+                if let Ok(txt) = fs::read_to_string(&setup_log) {
+                    let tail: Vec<&str> = txt.lines().rev().take(8).collect();
+                    if !tail.is_empty() {
+                        let ordered: Vec<&str> = tail.into_iter().rev().collect();
+                        detail.push_str(&format!("\nsetup.log tail:\n{}", ordered.join("\n")));
+                    }
+                }
+                if let Ok(err_txt) = fs::read_to_string(&stderr_log) {
+                    let trimmed = err_txt.trim();
+                    if !trimmed.is_empty() {
+                        detail.push_str(&format!("\nwine stderr:\n{trimmed}"));
+                    }
+                }
+                let _ = fs::remove_dir_all(&temp_dir);
+                return Err(format!(
+                    "Installer did not produce {} (marker_seen={marker_seen}).{detail}",
+                    manifest.executable_path(prefix).display()
+                ));
+            }
+
             let _ = fs::remove_dir_all(&temp_dir);
             Ok(())
         }

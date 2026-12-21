@@ -50,18 +50,49 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 185)
         } detail: {
             VStack(spacing: 0) {
-                if let err = state.lastError {
+                if state.isBusy {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(state.busyLabel.isEmpty
+                            ? state.t("Working...", "작업 진행 중...")
+                            : state.busyLabel)
+                            .font(.callout.weight(.medium))
+                        Spacer()
+                        Button(state.showActivityLog
+                            ? state.t("Hide Log", "로그 숨기기")
+                            : state.t("Show Log", "로그 보기"))
+                        {
+                            state.showActivityLog.toggle()
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(Color.accentColor.opacity(0.10))
+                } else if let err = state.lastError {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
                         Text(err)
                             .font(.callout)
-                            .lineLimit(3)
+                            .lineLimit(4)
+                            .textSelection(.enabled)
                         Spacer()
                         Button(state.t("Dismiss", "닫기")) { state.lastError = nil }
                     }
                     .padding(10)
                     .background(Color.orange.opacity(0.12))
+                } else if let notice = state.statusNotice {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text(notice)
+                            .font(.callout)
+                        Spacer()
+                        Button(state.t("Dismiss", "닫기")) { state.statusNotice = nil }
+                            .controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(Color.green.opacity(0.12))
                 } else if let check = state.updateCheck, check.updateAvailable, !state.updateBannerDismissed {
                     HStack {
                         Image(systemName: "arrow.down.circle.fill")
@@ -170,7 +201,7 @@ struct RootView: View {
             }
             ToolbarItem(placement: .automatic) {
                 Button {
-                    Task { await state.refreshAll() }
+                    Task { await state.refreshAll(clearError: true) }
                 } label: {
                     Label(state.t("Refresh", "새로고침"), systemImage: "arrow.clockwise")
                 }
@@ -474,19 +505,20 @@ struct HomeTabView: View {
                 )
         )
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            guard let provider = providers.first else { return false }
+            guard !state.isBusy, let provider = providers.first else { return false }
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                let resolvedURL: URL?
+                let rawURL: URL?
                 if let data = item as? Data {
-                    resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                    rawURL = URL(dataRepresentation: data, relativeTo: nil)
                 } else if let url = item as? URL {
-                    resolvedURL = url
+                    rawURL = url
                 } else {
-                    resolvedURL = nil
+                    rawURL = nil
                 }
-                guard let url = resolvedURL else { return }
+                guard let url = rawURL else { return }
+                let resolved = ((url as NSURL).filePathURL ?? url).standardizedFileURL
                 Task { @MainActor in
-                    state.handleExeSelection(url)
+                    state.handleExeSelection(resolved)
                 }
             }
             return true

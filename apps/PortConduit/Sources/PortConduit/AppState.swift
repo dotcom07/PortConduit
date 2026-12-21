@@ -78,6 +78,7 @@ final class AppState: ObservableObject {
     @Published var busyLabel = ""
     @Published var logs: String = ""
     @Published var lastError: String?
+    @Published var statusNotice: String?
     @Published var showActivityLog = false
 
     @Published var updateCheck: UpdateCheck?
@@ -117,8 +118,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    func refreshAll() async {
-        lastError = nil
+    func refreshAll(clearError: Bool = false) async {
+        if clearError {
+            lastError = nil
+        }
         async let rtOut = ConduitCLI.run(arguments: ["runtime", "status", "--json"])
         async let modOut = ConduitCLI.run(arguments: ["modules", "list", "--json"])
         async let cntOut = ConduitCLI.run(arguments: ["container", "list", "--json"])
@@ -208,8 +211,21 @@ final class AppState: ObservableObject {
             }
         }
         if res.exitCode != 0 {
-            let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            lastError = msg.isEmpty ? "Command exited with code \(res.exitCode)" : msg
+            let stderrMsg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stdoutTail = res.stdout
+                .split(whereSeparator: \.isNewline)
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .suffix(3)
+                .joined(separator: " ")
+            if !stderrMsg.isEmpty {
+                lastError = stderrMsg
+            } else if !stdoutTail.isEmpty {
+                lastError = stdoutTail
+            } else {
+                lastError = "Command exited with code \(res.exitCode)"
+            }
+            showActivityLog = true
             appendLog("[exit \(res.exitCode)]\n")
             return false
         }
@@ -221,6 +237,7 @@ final class AppState: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         lastError = nil
+        statusNotice = nil
         _ = await executeCLI(label: label, arguments: arguments)
         isBusy = false
         busyLabel = ""
@@ -232,6 +249,7 @@ final class AppState: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         lastError = nil
+        statusNotice = nil
 
         if runtime?.wineInstalled != true {
             let ok = await executeCLI(
@@ -270,6 +288,7 @@ final class AppState: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         lastError = nil
+        statusNotice = nil
 
         if runtime?.wineInstalled != true {
             let ok = await executeCLI(
@@ -300,6 +319,21 @@ final class AppState: ObservableObject {
         isBusy = false
         busyLabel = ""
         await refreshAll()
+
+        if ok {
+            if modules.first(where: { $0.id == module.id })?.installed == true {
+                statusNotice = t(
+                    "\(module.name) is ready! Reload your portal tab in Chrome to open or print.",
+                    "\(module.name) 설치가 완료되었습니다! Chrome에서 증명서 페이지를 새로고침하면 바로 열람·출력됩니다."
+                )
+            } else {
+                lastError = t(
+                    "\(module.name) setup finished, but the executable was not detected. Check the log below.",
+                    "\(module.name) 설치가 끝났지만 실행 파일이 확인되지 않았습니다. 아래 로그를 확인해 주세요."
+                )
+                showActivityLog = true
+            }
+        }
     }
 
     /// Installs or runs any general Windows .exe into the default container (or a chosen one).
@@ -313,6 +347,7 @@ final class AppState: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         lastError = nil
+        statusNotice = nil
 
         if runtime?.wineInstalled != true {
             let ok = await executeCLI(

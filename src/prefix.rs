@@ -104,23 +104,66 @@ pub fn wait_wineserver(runtime: &WineRuntime, prefix: &Path) {
         .status();
 }
 
-/// Initializes a Wine prefix if `drive_c` does not yet exist.
+/// Returns `true` if `drive_c/windows/system32` exists but is completely empty,
+/// which happens when a real `wineboot --init` run aborted before `wine.inf` ran.
+pub fn is_partial_wine_prefix(prefix: &Path) -> bool {
+    let sys32 = prefix.join("drive_c/windows/system32");
+    if !sys32.is_dir() {
+        return false;
+    }
+    match fs::read_dir(&sys32) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(_) => false,
+    }
+}
+
+/// Initializes a Wine prefix if `drive_c` does not yet exist, and recovers if
+/// an earlier `wineboot --init` left `drive_c/windows/system32` empty.
 pub fn ensure_prefix(runtime: &WineRuntime, prefix: &Path) -> Result<(), String> {
-    if prefix.join("drive_c").is_dir() {
+    let drive_c_exists = prefix.join("drive_c").is_dir();
+    if drive_c_exists && !is_partial_wine_prefix(prefix) {
         return Ok(());
     }
     fs::create_dir_all(prefix)
         .map_err(|e| format!("Failed to create Wine prefix {}: {e}", prefix.display()))?;
+
     let mut cmd = Command::new(&runtime.wine_bin);
     configure_wine_cmd(&mut cmd, prefix);
+    if drive_c_exists && is_partial_wine_prefix(prefix) {
+        let _ = fs::remove_file(prefix.join(".update-timestamp"));
+        cmd.args(["wineboot", "--update"]);
+    } else {
+        cmd.args(["wineboot", "--init"]);
+    }
     let status = cmd
-        .args(["wineboot", "--init"])
         .status()
-        .map_err(|e| format!("Failed to run wineboot --init: {e}"))?;
+        .map_err(|e| format!("Failed to run wineboot: {e}"))?;
     if !status.success() {
-        return Err(format!("wineboot --init failed ({status})"));
+        return Err(format!("wineboot failed ({status})"));
     }
     wait_wineserver(runtime, prefix);
+
+    // On first-ever launch of a freshly downloaded Wine runtime, macOS Gatekeeper/AMFI
+    // scanning can delay or interrupt `rundll32.exe` during `wineboot --init`, leaving
+    // `drive_c/windows/system32` empty while `.update-timestamp` is already written.
+    // Detect that state and run a single `wineboot --update` recovery pass.
+    if is_partial_wine_prefix(prefix) {
+        let _ = fs::remove_file(prefix.join(".update-timestamp"));
+        kill_wineserver(runtime, prefix);
+        let mut retry = Command::new(&runtime.wine_bin);
+        configure_wine_cmd(&mut retry, prefix);
+        let retry_status = retry
+            .args(["wineboot", "--update"])
+            .status()
+            .map_err(|e| format!("Failed to run wineboot --update recovery: {e}"))?;
+        wait_wineserver(runtime, prefix);
+        if !retry_status.success() || is_partial_wine_prefix(prefix) {
+            return Err(format!(
+                "Wine prefix initialization was incomplete (drive_c/windows/system32 is empty in {}). Please retry.",
+                prefix.display()
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -153,6 +196,10 @@ pub fn spawn_exe(
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
+    // Always detach stdin/stdout/stderr from parent pipes (critical when invoked from
+    // Chrome Native Messaging stdio host so Wine/wineserver cannot hold Chrome's pipe open).
+    cmd.stdin(Stdio::null());
+    let mut redirected = false;
     if let Some(log_path) = log_file {
         if let Some(parent) = log_path.parent() {
             let _ = fs::create_dir_all(parent);
@@ -164,7 +211,11 @@ pub fn spawn_exe(
             && let Ok(err) = out.try_clone()
         {
             cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
+            redirected = true;
         }
+    }
+    if !redirected {
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
     }
     cmd.spawn()
         .map_err(|e| format!("Failed to launch {}: {e}", exe.display()))
@@ -195,4 +246,30 @@ pub fn run_exe_foreground(
         .status()
         .map_err(|e| format!("Failed to run {}: {e}", exe.display()))?;
     Ok(status.code().unwrap_or(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_empty_system32_as_partial_prefix() {
+        let base =
+            std::env::temp_dir().join(format!("portconduit-prefix-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+
+        // Fresh directory without system32 (e.g. minimal test stub) is not flagged partial.
+        fs::create_dir_all(base.join("drive_c")).unwrap();
+        assert!(!is_partial_wine_prefix(&base));
+
+        // Real wineboot partial failure leaves an empty drive_c/windows/system32.
+        fs::create_dir_all(base.join("drive_c/windows/system32")).unwrap();
+        assert!(is_partial_wine_prefix(&base));
+
+        // Once wine.inf populates system32, it is no longer partial.
+        fs::write(base.join("drive_c/windows/system32/kernel32.dll"), b"mz").unwrap();
+        assert!(!is_partial_wine_prefix(&base));
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }
