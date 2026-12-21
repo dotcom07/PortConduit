@@ -43,12 +43,11 @@ jobs:
             --disable-dbus \
             --disable-fontconfig \
             --without-tesseract \
-            --without-leptonica \
             --without-libidn \
             --without-libpaper \
             --with-system-libtiff=no \
             --with-libiconv=native \
-            --with-drivers=pdfwrite,ps2write,nullpage
+            --with-drivers=pdfwrite,ps2write
           make -j"$(sysctl -n hw.ncpu)"
           make install
 
