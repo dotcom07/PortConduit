@@ -70,6 +70,11 @@ fn find_in_path(binary: &str) -> Option<PathBuf> {
     None
 }
 
+fn isolated_runtime_mode() -> bool {
+    env::var("PORTCONDUIT_ISOLATED_RUNTIME")
+        .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
 /// Discovers a usable Wine binary in deterministic priority order:
 /// 1. Explicit `--wine` argument
 /// 2. `PORTCONDUIT_WINE_BIN` or `REPORTX_WINE_BIN`
@@ -106,28 +111,26 @@ pub fn detect_wine(explicit: Option<&Path>) -> Result<WineRuntime, String> {
         scan_runtime_parent(&repo.join(".portconduit/runtimes"), &mut candidates);
     }
 
-    if let Some(home) = home_dir() {
-        scan_runtime_parent(
-            &home.join("Library/Application Support/PortConduit/runtimes"),
-            &mut candidates,
-        );
-        scan_runtime_parent(
-            &home.join("Applications/PortCellar.app/Contents/SharedSupport/Runtime"),
-            &mut candidates,
-        );
-        scan_runtime_parent(
-            &home.join("Library/Application Support/PortCellar/runtimes"),
-            &mut candidates,
-        );
-    }
+    if !isolated_runtime_mode() {
+        if let Some(home) = home_dir() {
+            scan_runtime_parent(
+                &home.join("Applications/PortCellar.app/Contents/SharedSupport/Runtime"),
+                &mut candidates,
+            );
+            scan_runtime_parent(
+                &home.join("Library/Application Support/PortCellar/runtimes"),
+                &mut candidates,
+            );
+        }
 
-    scan_runtime_parent(
-        Path::new("/Applications/PortCellar.app/Contents/SharedSupport/Runtime"),
-        &mut candidates,
-    );
+        scan_runtime_parent(
+            Path::new("/Applications/PortCellar.app/Contents/SharedSupport/Runtime"),
+            &mut candidates,
+        );
 
-    if let Some(in_path) = find_in_path("wine") {
-        candidates.push(in_path);
+        if let Some(in_path) = find_in_path("wine") {
+            candidates.push(in_path);
+        }
     }
 
     for c in candidates {
@@ -355,6 +358,10 @@ pub fn detect_gs() -> Option<PathBuf> {
         if is_executable_file(&sibling) {
             return Some(sibling);
         }
+    }
+
+    if isolated_runtime_mode() {
+        return None;
     }
 
     for candidate in ["/opt/homebrew/bin/gs", "/usr/local/bin/gs", "/usr/bin/gs"] {
