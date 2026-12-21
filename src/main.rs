@@ -2,8 +2,8 @@ use portconduit::{
     bridge::{BridgeConfig, serve_http},
     manifest::{ModuleManifest, discover_modules, load_module},
     native_host::{
-        NativeHostRouter, OFFICIAL_EXTENSION_ID, install_native_host, run_native_host,
-        uninstall_native_host,
+        NativeHostRouter, OFFICIAL_EXTENSION_ID, install_native_host, is_native_host_installed,
+        run_native_host, uninstall_native_host,
     },
     patch::{
         InstallMode, PrinterSetupChoice, configure_printer_for_prefix, install_generic_exe,
@@ -613,6 +613,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
                     let wine_res = detect_wine(wine_opt.as_deref());
                     let gs_opt = detect_gs();
                     let brew_opt = detect_brew();
+                    let native_host_ok = is_native_host_installed();
                     if json_out {
                         let out = json!({
                             "state_root": state.to_string_lossy(),
@@ -623,6 +624,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
                             "gs_bin": gs_opt.as_ref().map(|p| p.to_string_lossy().into_owned()),
                             "brew_available": brew_opt.is_some(),
                             "gs_pkg_url": OFFICIAL_MACOS_GS_PKG_PAGE,
+                            "native_host_installed": native_host_ok,
                         });
                         println!(
                             "{}",

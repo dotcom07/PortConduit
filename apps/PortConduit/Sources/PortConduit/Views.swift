@@ -1,35 +1,33 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum SidebarTab: String, CaseIterable, Identifiable {
-    case containers
-    case modules
-    case printers
-    case runtime
+    case home
+    case printing
+    case advanced
 
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .containers: return "shippingbox"
-        case .modules: return "puzzlepiece.extension"
-        case .printers: return "printer"
-        case .runtime: return "cpu"
+        case .home: return "house"
+        case .printing: return "printer"
+        case .advanced: return "slider.horizontal.3"
         }
     }
 
     func title(_ lang: AppLanguage) -> String {
         switch self {
-        case .containers: return lang.pick("Containers", "컨테이너")
-        case .modules: return lang.pick("Modules & Browser", "모듈 및 브라우저")
-        case .printers: return lang.pick("Printers & PDF", "프린터 및 PDF")
-        case .runtime: return lang.pick("Wine Runtime", "런타임 및 업데이트")
+        case .home: return lang.pick("Home", "홈")
+        case .printing: return lang.pick("Printing & PDF", "인쇄 및 PDF")
+        case .advanced: return lang.pick("Advanced", "고급")
         }
     }
 }
 
 struct RootView: View {
     @EnvironmentObject var state: AppState
-    @State private var selectedTab: SidebarTab = .containers
+    @State private var selectedTab: SidebarTab = .home
 
     var body: some View {
         NavigationSplitView {
@@ -37,7 +35,7 @@ struct RootView: View {
                 Label(tab.title(state.language), systemImage: tab.icon).tag(tab)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 185)
         } detail: {
             VStack(spacing: 0) {
                 if let err = state.lastError {
@@ -84,42 +82,63 @@ struct RootView: View {
 
                 Group {
                     switch selectedTab {
-                    case .containers:
-                        ContainersTabView()
-                    case .modules:
-                        ModulesTabView()
-                    case .printers:
-                        PrintersTabView()
-                    case .runtime:
-                        RuntimeTabView()
+                    case .home:
+                        HomeTabView()
+                    case .printing:
+                        PrintingTabView()
+                    case .advanced:
+                        AdvancedTabView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
                         if state.isBusy {
                             ProgressView().controlSize(.small)
-                            Text(state.busyLabel).font(.caption).foregroundStyle(.secondary)
+                            Text(state.busyLabel)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         } else {
-                            Text(state.t("Activity Log", "작업 로그")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Image(systemName: state.isEnvironmentReady ? "checkmark.circle.fill" : "circle.dashed")
+                                .foregroundColor(state.isEnvironmentReady ? .green : .secondary)
+                                .font(.caption)
+                            Text(state.isEnvironmentReady
+                                ? state.t("Ready", "준비 완료")
+                                : state.t("Setup needed", "초기 설정 필요"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button(state.t("Clear", "지우기")) { state.logs = "" }
-                            .buttonStyle(.borderless)
-                            .font(.caption)
+                        if state.showActivityLog {
+                            Button(state.t("Clear", "지우기")) { state.logs = "" }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                        }
+                        Button(state.showActivityLog
+                            ? state.t("Hide Log", "로그 숨기기")
+                            : state.t("Show Log", "로그 보기"))
+                        {
+                            state.showActivityLog.toggle()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
                     }
-                    ScrollView {
-                        Text(state.logs.isEmpty ? state.t("Ready.", "준비 완료.") : state.logs)
-                            .font(.system(.caption, design: .monospaced))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
+
+                    if state.showActivityLog {
+                        ScrollView {
+                            Text(state.logs.isEmpty ? state.t("No activity yet.", "아직 로그가 없습니다.") : state.logs)
+                                .font(.system(.caption, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(height: 115)
                     }
-                    .frame(height: 110)
                 }
-                .padding(10)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .background(Color(nsColor: .textBackgroundColor))
             }
         }
@@ -148,9 +167,16 @@ struct RootView: View {
             await state.refreshAll()
             await state.checkForUpdates(silent: true)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.scanDownloadsForModules()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .portconduitCheckForUpdates)) { _ in
-            selectedTab = .runtime
+            selectedTab = .advanced
             Task { await state.checkForUpdates(silent: false) }
+        }
+        .sheet(item: $state.pendingDrop) { drop in
+            ExeDropSheet(drop: drop)
+                .environmentObject(state)
         }
         .alert(state.t("Update PortConduit?", "PortConduit를 업데이트할까요?"), isPresented: $state.confirmAppUpdate) {
             Button(state.t("Cancel", "취소"), role: .cancel) {}
@@ -160,8 +186,8 @@ struct RootView: View {
         } message: {
             if let check = state.updateCheck {
                 Text(state.t(
-                    "Download PortConduit \(check.latestTag), verify SHA256SUMS.txt, bundle identifier, and code signature, replace PortConduit.app in place, and relaunch. Your containers and settings stay intact.",
-                    "PortConduit \(check.latestTag)를 내려받아 SHA256SUMS.txt, 번들 ID, 코드 서명을 검증한 뒤 교체하고 재실행합니다. 기존 컨테이너와 설정은 그대로 유지됩니다."
+                    "Download PortConduit \(check.latestTag), verify SHA256SUMS.txt, bundle identifier, and code signature, replace PortConduit.app in place, and relaunch. Your apps and settings stay intact.",
+                    "PortConduit \(check.latestTag)를 내려받아 SHA256SUMS.txt, 번들 ID, 코드 서명을 검증한 뒤 교체하고 재실행합니다. 설치된 앱과 설정은 그대로 유지됩니다."
                 ))
             } else {
                 Text(state.t(
@@ -173,173 +199,77 @@ struct RootView: View {
     }
 }
 
-struct ContainersTabView: View {
+// MARK: - Home Tab (Guided Setup + Drop Zone + Installed Apps)
+
+struct HomeTabView: View {
     @EnvironmentObject var state: AppState
-    @State private var newName = ""
-    @State private var newPrinterMode: UIPrinterMode = .pdf
-    @State private var installMode: UIInstallMode = .interactive
+    @State private var isDropTargeted = false
     @State private var containerToDelete: ContainerItem?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(state.t("Virtual Windows Containers", "가상 Windows 컨테이너"))
-                    .font(.title2.bold())
-                Text(state.t(
-                    "Each container has its own isolated virtual Windows C: drive (`drive_c`). Install any Windows `.exe` using the normal Windows wizard or silent mode.",
-                    "각 컨테이너는 독립된 가상 Windows C: 드라이브(drive_c)를 가집니다. 설치 마법사 창 또는 자동 설치 모드로 원하는 Windows .exe를 설치할 수 있습니다."
-                ))
-                .foregroundStyle(.secondary)
-                .font(.callout)
+            VStack(alignment: .leading, spacing: 18) {
+                // 1. Guided Setup Card (collapses once everything is ready)
+                setupCard
 
-                GroupBox(state.t("Install a Windows .EXE or Create Container", "Windows .EXE 설치 또는 컨테이너 생성")) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            TextField(
-                                state.t("New container name (e.g. my-app)", "새 컨테이너 이름 (예: my-app)"),
-                                text: $newName
-                            )
-                            .textFieldStyle(.roundedBorder)
-                            Picker(state.t("Printer", "프린터"), selection: $newPrinterMode) {
-                                ForEach(UIPrinterMode.allCases) { m in
-                                    Text(m.title(state.language)).tag(m)
-                                }
+                // 2. Smart ~/Downloads Detection Banner (generic across all module.toml entries)
+                ForEach(state.detectedDownloads) { item in
+                    GroupBox {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sparkles")
+                                .font(.title2)
+                                .foregroundColor(.accentColor)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(state.t(
+                                    "Found \(item.fileURL.lastPathComponent) in Downloads",
+                                    "다운로드 폴더에서 \(item.fileURL.lastPathComponent)를 찾았습니다"
+                                ))
+                                .font(.headline)
+                                Text(state.t(
+                                    "Recognized as \(item.module.name). Set up viewer, PDF Auto-Save, and Chrome bridge in one click.",
+                                    "\(item.module.name) 설치 파일입니다. 열람, PDF 자동 저장, Chrome 연결까지 한 번에 설정할 수 있습니다."
+                                ))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
-                            .frame(width: 220)
-                            Button(state.t("Create Container", "컨테이너 생성")) {
-                                let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !trimmed.isEmpty else { return }
-                                let mode = newPrinterMode
-                                Task {
-                                    var args = ["container", "create", trimmed, "--printer", mode.cliValue]
-                                    if mode == .cups, let firstCups = state.printerInfo?.cupsPrinters.first {
-                                        args += ["--cups-printer", firstCups]
-                                    }
-                                    await state.runAction(
-                                        label: state.t("Creating container \(trimmed)...", "컨테이너 '\(trimmed)' 생성 중..."),
-                                        arguments: args
-                                    )
-                                    newName = ""
-                                }
-                            }
-                            .disabled(state.isBusy || newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-
-                        HStack {
-                            Picker(state.t("Installer Mode", "설치 방식"), selection: $installMode) {
-                                ForEach(UIInstallMode.allCases) { mode in
-                                    Text(mode.title(state.language)).tag(mode)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 340)
-
                             Spacer()
-
-                            Button {
-                                if let url = state.pickExeFile(title: state.t("Choose Windows Installer (.exe)", "Windows 설치 파일(.exe) 선택")) {
-                                    let chosenMode = installMode
-                                    let targetName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    Task {
-                                        var args = ["install", url.path, chosenMode.cliFlag]
-                                        if !targetName.isEmpty {
-                                            args += ["--prefix", targetName]
-                                        }
-                                        await state.runAction(
-                                            label: state.t("Installing \(url.lastPathComponent)...", "\(url.lastPathComponent) 설치 중..."),
-                                            arguments: args
-                                        )
-                                    }
+                            Button(state.t("Install Automatically", "한 번에 설치하기")) {
+                                Task {
+                                    await state.setupModuleOneClick(
+                                        module: item.module,
+                                        exeURL: item.fileURL,
+                                        interactive: false
+                                    )
                                 }
-                            } label: {
-                                Label(state.t("Install .EXE…", ".EXE 설치…"), systemImage: "square.and.arrow.down")
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(state.isBusy)
+
+                            Button(state.t("Wizard", "설치 창")) {
+                                Task {
+                                    await state.setupModuleOneClick(
+                                        module: item.module,
+                                        exeURL: item.fileURL,
+                                        interactive: true
+                                    )
+                                }
+                            }
+                            .disabled(state.isBusy)
                         }
+                        .padding(6)
                     }
-                    .padding(6)
                 }
 
-                if state.containers.isEmpty {
-                    ContentUnavailableView(
-                        state.t("No Containers Yet", "아직 컨테이너가 없습니다"),
-                        systemImage: "shippingbox",
-                        description: Text(state.t(
-                            "Create a container above or click Install .EXE to set up your first Windows app.",
-                            "위에서 컨테이너를 만들거나 .EXE 설치 버튼을 눌러 첫 Windows 앱을 설치해 보세요."
-                        ))
-                    )
-                } else {
-                    ForEach(state.containers) { container in
-                        GroupBox {
-                            HStack(alignment: .center, spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(container.name).font(.headline)
-                                        Text(container.initialized
-                                            ? state.t("Ready", "준비됨")
-                                            : state.t("Uninitialized", "초기화 필요"))
-                                            .font(.caption)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(container.initialized ? Color.green.opacity(0.18) : Color.gray.opacity(0.2))
-                                            .clipShape(Capsule())
-                                    }
-                                    Text(container.driveC)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                    Text(container.printers.isEmpty
-                                        ? state.t("Printers: none", "프린터: 없음")
-                                        : state.t("Printers: \(container.printers.joined(separator: ", "))", "프린터: \(container.printers.joined(separator: ", "))"))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button(state.t("Open C:", "C: 열기")) {
-                                    NSWorkspace.shared.open(URL(fileURLWithPath: container.driveC))
-                                }
-                                Button(state.t("Install .EXE…", ".EXE 설치…")) {
-                                    if let url = state.pickExeFile(title: state.t("Install .exe into \(container.name)", "\(container.name)에 설치할 .exe 선택")) {
-                                        let chosenMode = installMode
-                                        Task {
-                                            await state.runAction(
-                                                label: state.t("Installing \(url.lastPathComponent) into \(container.name)...", "\(url.lastPathComponent) → \(container.name) 설치 중..."),
-                                                arguments: ["install", url.path, "--prefix", container.name, chosenMode.cliFlag]
-                                            )
-                                        }
-                                    }
-                                }
-                                .disabled(state.isBusy)
-                                Button(state.t("Run .EXE…", ".EXE 실행…")) {
-                                    if let url = state.pickExeFile(title: state.t("Run .exe in \(container.name)", "\(container.name)에서 실행할 .exe 선택")) {
-                                        Task {
-                                            await state.runAction(
-                                                label: state.t("Running \(url.lastPathComponent)...", "\(url.lastPathComponent) 실행 중..."),
-                                                arguments: ["run", url.path, "--prefix", container.name]
-                                            )
-                                        }
-                                    }
-                                }
-                                .disabled(state.isBusy)
-                                Button(role: .destructive) {
-                                    containerToDelete = container
-                                } label: {
-                                    Image(systemName: "trash")
-                                }
-                                .help(state.t("Delete container", "컨테이너 삭제"))
-                                .disabled(state.isBusy)
-                            }
-                            .padding(4)
-                        }
-                    }
-                }
+                // 3. Hero Drag & Drop Zone for ANY Windows .exe
+                dropZone
+
+                // 4. Installed Apps & Ready Viewers
+                installedAppsSection
             }
-            .padding(20)
+            .padding(22)
         }
         .alert(
-            state.t("Delete Container?", "컨테이너를 삭제할까요?"),
+            state.t("Remove App Environment?", "앱 환경을 삭제할까요?"),
             isPresented: Binding(
                 get: { containerToDelete != nil },
                 set: { if !$0 { containerToDelete = nil } }
@@ -347,224 +277,441 @@ struct ContainersTabView: View {
             presenting: containerToDelete
         ) { target in
             Button(state.t("Cancel", "취소"), role: .cancel) {}
-            Button(state.t("Delete", "삭제"), role: .destructive) {
+            Button(state.t("Remove", "삭제"), role: .destructive) {
                 Task {
                     await state.runAction(
-                        label: state.t("Deleting container \(target.name)...", "컨테이너 '\(target.name)' 삭제 중..."),
+                        label: state.t("Removing \(target.name)...", "'\(target.name)' 삭제 중..."),
                         arguments: ["container", "delete", target.name, "--confirm"]
                     )
                 }
             }
         } message: { target in
             Text(state.t(
-                "This permanently deletes '\(target.name)' and its virtual Windows C: drive (\(target.driveC)).",
-                "'\(target.name)' 컨테이너와 내부 가상 Windows C: 드라이브(\(target.driveC))가 영구 삭제됩니다."
+                "This permanently deletes '\(target.name)' and its installed Windows files.",
+                "'\(target.name)' 환경과 내부에 설치된 Windows 파일이 삭제됩니다."
             ))
         }
     }
-}
 
-struct ModulesTabView: View {
-    private static let chromeWebStoreURL = URL(
-        string: "https://chromewebstore.google.com/detail/ccocdilknjamilicicfelonicafkpjom"
-    )!
-    private static let officialExtensionID = "ccocdilknjamilicicfelonicafkpjom"
+    @ViewBuilder
+    private var setupCard: some View {
+        if let rt = state.runtime {
+            if state.isEnvironmentReady {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundColor(.green)
+                    Text(state.t(
+                        "Environment ready — drop any .exe below or open a supported website in Chrome.",
+                        "환경 준비 완료 — 아래에 .exe 파일을 끌어다 놓거나 Chrome에서 지원 웹사이트를 열어보세요."
+                    ))
+                    .font(.callout)
+                    Spacer()
+                    Button(state.t("Chrome Extension", "Chrome 확장")) {
+                        NSWorkspace.shared.open(AppState.chromeWebStoreURL)
+                    }
+                    .controlSize(.small)
+                }
+                .padding(12)
+                .background(Color.green.opacity(0.09))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else {
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text(state.t("Quick Setup (One-Time)", "처음 설정 (1회만 진행)"))
+                                .font(.headline)
+                            Spacer()
+                            Text(state.t("Takes about 1 minute", "약 1분 소요"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
 
-    @EnvironmentObject var state: AppState
-    @State private var installMode: UIInstallMode = .interactive
-    @State private var extensionID: String = ""
-    @State private var showAdvancedBridgeOptions = false
+                        VStack(alignment: .leading, spacing: 6) {
+                            setupRow(
+                                done: rt.wineInstalled,
+                                title: state.t("Windows execution engine (WineCX)", "Windows 실행 엔진 (WineCX)")
+                            )
+                            setupRow(
+                                done: rt.gsInstalled,
+                                title: state.t("PDF conversion engine (Ghostscript)", "PDF 저장 엔진 (Ghostscript)")
+                            )
+                            setupRow(
+                                done: rt.isNativeHostInstalled,
+                                title: state.t("Chrome browser connection", "Chrome 브라우저 연결")
+                            )
+                        }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(state.t("Compatibility Modules & Browser Bridge", "호환 모듈 및 브라우저 브릿지"))
-                    .font(.title2.bold())
-                Text(state.t(
-                    "PortConduit never bundles vendor installers. Download the installer directly from your portal (e.g. ~/Downloads/ICT_REPORTX_SETUP.exe), then select it below.",
-                    "PortConduit은 외부 제조사 설치 파일을 포함하거나 자동 다운로드하지 않습니다. 포털에서 직접 내려받은 설치 파일(예: ~/Downloads/ICT_REPORTX_SETUP.exe)을 아래에서 선택해 주세요."
-                ))
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Button {
+                                Task { await state.prepareEnvironmentOneClick() }
+                            } label: {
+                                Label(
+                                    state.t("Set Up Automatically", "한 번에 준비하기"),
+                                    systemImage: "wand.and.stars"
+                                )
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(state.isBusy)
 
-                HStack {
-                    Text(state.t("Installer Mode:", "설치 방식:")).font(.callout.weight(.medium))
-                    Picker(state.t("Installer Mode", "설치 방식"), selection: $installMode) {
-                        ForEach(UIInstallMode.allCases) { mode in
-                            Text(mode.title(state.language)).tag(mode)
+                            Button {
+                                NSWorkspace.shared.open(AppState.chromeWebStoreURL)
+                            } label: {
+                                Label(
+                                    state.t("Install Chrome Extension", "Chrome 확장 설치"),
+                                    systemImage: "safari"
+                                )
+                            }
+
+                            if !rt.gsInstalled && !rt.brewAvailable,
+                               let raw = rt.gsPkgURL, let url = URL(string: raw)
+                            {
+                                Button(state.t("Download PDF Engine (.pkg)", "PDF 엔진 받기 (.pkg)")) {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 340)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
                 }
+            }
+        }
+    }
 
-                ForEach(state.modules) { mod in
+    private func setupRow(done: Bool, title: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .foregroundColor(done ? .green : .secondary)
+            Text(title)
+                .font(.callout)
+                .foregroundColor(done ? .secondary : .primary)
+        }
+    }
+
+    private var dropZone: some View {
+        VStack(spacing: 12) {
+            Image(systemName: isDropTargeted ? "arrow.down.circle.fill" : "square.and.arrow.down.on.square")
+                .font(.system(size: 38))
+                .foregroundColor(isDropTargeted ? .accentColor : .secondary)
+
+            Text(state.t(
+                "Drop a Windows .exe file here",
+                "Windows .exe 파일을 여기에 끌어다 놓으세요"
+            ))
+            .font(.title3.weight(.semibold))
+
+            Text(state.t(
+                "Recognizes supported web viewers automatically (such as ICT_REPORTX_SETUP.exe) and runs any other Windows installer or app with PDF Auto-Save.",
+                "지원하는 웹 증명서 뷰어(ICT_REPORTX_SETUP.exe 등)는 자동으로 알아보고, 일반 Windows 설치·실행 파일도 PDF 자동 저장과 함께 바로 실행합니다."
+            ))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 520)
+
+            Button {
+                if let url = state.pickExeFile(title: state.t("Choose Windows .exe file", "Windows .exe 파일 선택")) {
+                    state.handleExeSelection(url)
+                }
+            } label: {
+                Label(state.t("Choose .EXE File…", ".EXE 파일 선택…"), systemImage: "folder")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(state.isBusy)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 30)
+        .padding(.horizontal, 20)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(isDropTargeted ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(
+                    isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.3),
+                    style: StrokeStyle(lineWidth: isDropTargeted ? 2.5 : 1.5, dash: [7, 5])
+                )
+        )
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            guard let provider = providers.first else { return false }
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let resolvedURL: URL?
+                if let data = item as? Data {
+                    resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let url = item as? URL {
+                    resolvedURL = url
+                } else {
+                    resolvedURL = nil
+                }
+                guard let url = resolvedURL else { return }
+                Task { @MainActor in
+                    state.handleExeSelection(url)
+                }
+            }
+            return true
+        }
+    }
+
+    private var installedAppsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(state.t("My Apps", "설치된 앱"))
+                .font(.headline)
+
+            let installedModules = state.modules.filter(\.installed)
+            let moduleIds = Set(state.modules.map(\.id))
+            let generalContainers = state.containers.filter { !moduleIds.contains($0.name) }
+
+            if installedModules.isEmpty && generalContainers.isEmpty {
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(state.t("No apps installed yet", "아직 설치된 앱이 없습니다"))
+                            .font(.callout.weight(.medium))
+                        Text(state.t(
+                            "Drop any Windows .exe above to install it. For web certificate portals (e.g. DigitalZone ICT_REPORTX), open your portal in Chrome to download its installer, then return here.",
+                            "위 영역에 아무 Windows .exe 파일을 끌어다 놓으면 바로 설치됩니다. 대학·기관 증명서 포털(예: DigitalZone ICT_REPORTX)은 Chrome에서 설치 파일을 내려받은 뒤 이 창으로 돌아오시면 자동으로 인식됩니다."
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+            } else {
+                ForEach(installedModules) { mod in
                     GroupBox {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(mod.name).font(.headline)
-                                Spacer()
-                                Text(mod.installed
-                                    ? state.t("Installed", "설치됨")
-                                    : state.t("Not Installed", "미설치"))
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(mod.installed ? Color.green.opacity(0.18) : Color.orange.opacity(0.18))
-                                    .clipShape(Capsule())
+                        HStack(spacing: 12) {
+                            Image(systemName: "doc.text.fill")
+                                .font(.title2)
+                                .foregroundColor(.accentColor)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 8) {
+                                    Text(mod.name).font(.headline)
+                                    Text(state.t("Ready", "준비됨"))
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color.green.opacity(0.18))
+                                        .clipShape(Capsule())
+                                }
+                                Text(state.t(
+                                    "Open your portal in Chrome — prints automatically save to Desktop as PDF.",
+                                    "Chrome에서 증명서 페이지를 열면 자동 실행되며, 출력 시 바탕화면에 PDF로 저장됩니다."
+                                ))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
-                            Text(mod.description).font(.callout).foregroundStyle(.secondary)
-                            Text(state.t(
-                                "Capabilities: \(mod.capabilities)  •  Expected installer: \(mod.installerFilename ?? "user EXE")",
-                                "기능: \(mod.capabilities)  •  설치 파일명: \(mod.installerFilename ?? "사용자 EXE")"
-                            ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                            HStack {
-                                Button {
-                                    if let url = state.pickExeFile(title: state.t(
-                                        "Select \(mod.installerFilename ?? "Installer .exe")",
-                                        "\(mod.installerFilename ?? "설치 파일 .exe") 선택"
-                                    )) {
-                                        let mode = installMode
-                                        Task {
-                                            await state.runAction(
-                                                label: state.t("Setting up \(mod.id)...", "\(mod.id) 설정 중..."),
-                                                arguments: ["setup", mod.id, url.path, mode.cliFlag]
-                                            )
-                                        }
-                                    }
+                            Spacer()
+                            Button(state.t("PDF Folder", "PDF 폴더")) {
+                                let desktop = FileManager.default.homeDirectoryForCurrentUser
+                                    .appendingPathComponent("Desktop")
+                                NSWorkspace.shared.open(desktop)
+                            }
+                            Button(state.t("Reinstall…", "재설치…")) {
+                                if let url = state.pickExeFile(title: state.t(
+                                    "Select \(mod.installerFilename ?? "Installer .exe")",
+                                    "\(mod.installerFilename ?? "설치 파일 .exe") 선택"
+                                )) {
+                                    state.handleExeSelection(url)
+                                }
+                            }
+                            .disabled(state.isBusy)
+                            if let matchingContainer = state.containers.first(where: { $0.name == mod.id }) {
+                                Button(role: .destructive) {
+                                    containerToDelete = matchingContainer
                                 } label: {
-                                    Label(
-                                        mod.installed
-                                            ? state.t("Reinstall from .EXE…", ".EXE로 재설치…")
-                                            : state.t("Install from Downloaded .EXE…", "내려받은 .EXE로 설치…"),
-                                        systemImage: "arrow.down.doc"
-                                    )
+                                    Image(systemName: "trash")
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .help(state.t("Remove", "삭제"))
                                 .disabled(state.isBusy)
-
-                                Button(state.t("Open Container C:", "컨테이너 C: 열기")) {
-                                    let driveC = URL(fileURLWithPath: mod.prefix).appendingPathComponent("drive_c")
-                                    NSWorkspace.shared.open(driveC)
-                                }
-                                .disabled(!mod.installed)
                             }
                         }
                         .padding(4)
                     }
                 }
 
-                GroupBox(state.t(
-                    "Chrome Extension & Native Messaging (Zero Background Server)",
-                    "Chrome 확장 및 Native Messaging (상시 서버 없음)"
-                )) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(state.t(
-                            "Install PortConduit Bridge from the Chrome Web Store, then click Connect Native Messaging once. No Developer mode or Extension ID copy-paste required.",
-                            "Chrome 웹 스토어에서 PortConduit Bridge를 설치한 뒤 '브라우저 연결' 버튼만 한 번 누르세요. 개발자 모드나 확장 ID 복붙이 필요 없습니다."
-                        ))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-
-                        HStack {
-                            Button {
-                                NSWorkspace.shared.open(Self.chromeWebStoreURL)
-                            } label: {
-                                Label(
-                                    state.t("Install from Chrome Web Store", "Chrome 웹 스토어에서 설치"),
-                                    systemImage: "safari"
-                                )
+                ForEach(generalContainers) { container in
+                    GroupBox {
+                        HStack(spacing: 12) {
+                            Image(systemName: "macwindow")
+                                .font(.title2)
+                                .foregroundColor(.secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(container.name == "default"
+                                    ? state.t("Default Windows Apps", "기본 Windows 앱 환경")
+                                    : container.name)
+                                    .font(.headline)
+                                Text(container.printers.isEmpty
+                                    ? state.t("Printing: off", "인쇄: 꺼짐")
+                                    : state.t("Printing: \(container.printers.joined(separator: ", "))", "인쇄: \(container.printers.joined(separator: ", "))"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-
-                            Button(state.t("Connect Native Messaging", "브라우저 연결")) {
-                                Task {
-                                    await state.runAction(
-                                        label: state.t("Registering Chrome Native Messaging...", "Chrome Native Messaging 등록 중..."),
-                                        arguments: ["native-host", "install"]
-                                    )
+                            Spacer()
+                            Button(state.t("Run .EXE…", ".EXE 실행…")) {
+                                if let url = state.pickExeFile(title: state.t("Choose .exe to run", "실행할 .exe 선택")) {
+                                    Task {
+                                        await state.handleGenericExe(
+                                            exeURL: url,
+                                            runDirectly: true,
+                                            enablePDF: false,
+                                            interactive: true,
+                                            containerName: container.name
+                                        )
+                                    }
                                 }
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(state.isBusy)
 
-                            Button(state.t("Disconnect", "연결 해제")) {
-                                Task {
-                                    await state.runAction(
-                                        label: state.t("Removing Native Messaging manifests...", "Native Messaging 연결 해제 중..."),
-                                        arguments: ["native-host", "uninstall"]
-                                    )
-                                }
+                            Button(state.t("Open Folder", "폴더 열기")) {
+                                NSWorkspace.shared.open(URL(fileURLWithPath: container.driveC))
                             }
+                            Button(role: .destructive) {
+                                containerToDelete = container
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .help(state.t("Remove", "삭제"))
                             .disabled(state.isBusy)
                         }
-
-                        Text(state.t(
-                            "Official Extension ID: \(Self.officialExtensionID)",
-                            "공식 확장 ID: \(Self.officialExtensionID)"
-                        ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-
-                        DisclosureGroup(state.t("Advanced / Developer options", "고급 / 개발자 옵션"), isExpanded: $showAdvancedBridgeOptions) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    TextField(
-                                        state.t("Custom 32-character unpacked Extension ID", "개발용 32자리 압축해제 확장 ID"),
-                                        text: $extensionID
-                                    )
-                                    .textFieldStyle(.roundedBorder)
-                                    Button(state.t("Register Custom ID", "커스텀 ID 등록")) {
-                                        let id = extensionID.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        Task {
-                                            await state.runAction(
-                                                label: state.t("Registering custom Chrome Extension ID...", "커스텀 Chrome 확장 ID 등록 중..."),
-                                                arguments: ["native-host", "install", "--extension-id", id]
-                                            )
-                                        }
-                                    }
-                                    .disabled(state.isBusy || extensionID.trimmingCharacters(in: .whitespacesAndNewlines).count != 32)
-                                }
-
-                                HStack {
-                                    Button(state.t("Reveal Extension Folder in Finder", "Finder에서 확장 폴더 열기")) {
-                                        if let ext = ConduitCLI.resolveExtensionDir() {
-                                            NSWorkspace.shared.open(ext)
-                                        } else {
-                                            state.lastError = state.t("Could not locate extension/ directory.", "extension/ 폴더를 찾을 수 없습니다.")
-                                        }
-                                    }
-                                    Button(state.isHttpBridgeRunning
-                                        ? state.t("Stop Local HTTP Fallback (65432)", "로컬 HTTP 보조 서버 중지 (65432)")
-                                        : state.t("Start Local HTTP Fallback (65432)", "로컬 HTTP 보조 서버 시작 (65432)"))
-                                    {
-                                        state.toggleHttpBridge()
-                                    }
-                                }
-                            }
-                            .padding(.top, 6)
-                        }
-                        .font(.callout)
+                        .padding(4)
                     }
-                    .padding(6)
                 }
             }
-            .padding(20)
         }
     }
 }
 
-struct PrintersTabView: View {
+// MARK: - Drop / Pick Confirmation Sheet
+
+struct ExeDropSheet: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    let drop: PendingExeDrop
+    @State private var runDirectly = false
+    @State private var enablePDF = true
+    @State private var useWizardForModule = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let mod = drop.matchedModule {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.title2)
+                        .foregroundColor(.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(state.t("\(mod.name) Detected", "\(mod.name) 감지됨"))
+                            .font(.title3.bold())
+                        Text(drop.fileURL.lastPathComponent)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Text(state.t(
+                    "PortConduit will automatically install the app, apply required compatibility fixes, enable PDF Auto-Save, and connect Chrome.",
+                    "필요한 구성요소 설치, 호환 패치, PDF 자동 저장, Chrome 브라우저 연결까지 한 번에 자동으로 설정합니다."
+                ))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+                Toggle(
+                    state.t("Show Windows installer wizard instead of automatic install", "자동 설치 대신 Windows 설치 마법사 창 보면서 설치"),
+                    isOn: $useWizardForModule
+                )
+                .font(.callout)
+
+                HStack {
+                    Spacer()
+                    Button(state.t("Cancel", "취소")) { dismiss() }
+                    Button(state.t("Set Up Now", "지금 설치하기")) {
+                        let interactive = useWizardForModule
+                        let url = drop.fileURL
+                        dismiss()
+                        Task {
+                            await state.setupModuleOneClick(
+                                module: mod,
+                                exeURL: url,
+                                interactive: interactive
+                            )
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "app.badge.checkmark")
+                        .font(.title2)
+                        .foregroundColor(.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(drop.fileURL.lastPathComponent)
+                            .font(.title3.bold())
+                        Text(state.t("Windows application", "일반 Windows 프로그램"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Picker(state.t("Action", "실행 방식"), selection: $runDirectly) {
+                    Text(state.t("Install (Windows Setup Wizard)", "설치하기 (설치 마법사)")).tag(false)
+                    Text(state.t("Run directly (Portable .exe)", "바로 실행 (포터블 .exe)")).tag(true)
+                }
+                .pickerStyle(.radioGroup)
+
+                Toggle(
+                    state.t("Enable PDF Auto-Save (~/Desktop)", "PDF 자동 저장 함께 켜기 (바탕화면 저장)"),
+                    isOn: $enablePDF
+                )
+
+                Text(state.t(
+                    "Installs into the default Windows environment. To use a separate isolated container, use the Advanced tab.",
+                    "기본 Windows 환경에 설치됩니다. 별도로 분리된 컨테이너가 필요하면 왼쪽 '고급' 탭을 이용해 주세요."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                HStack {
+                    Spacer()
+                    Button(state.t("Cancel", "취소")) { dismiss() }
+                    Button(runDirectly
+                        ? state.t("Run Now", "실행하기")
+                        : state.t("Install", "설치하기"))
+                    {
+                        let direct = runDirectly
+                        let pdf = enablePDF
+                        let url = drop.fileURL
+                        dismiss()
+                        Task {
+                            await state.handleGenericExe(
+                                exeURL: url,
+                                runDirectly: direct,
+                                enablePDF: pdf,
+                                interactive: true,
+                                containerName: "default"
+                            )
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(22)
+        .frame(width: 470)
+    }
+}
+
+// MARK: - Printing & PDF Tab (Clean, No Jargon)
+
+struct PrintingTabView: View {
     @EnvironmentObject var state: AppState
     @State private var pdfOutDir: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Desktop")
     @State private var openAfterSave = true
-    @State private var tcpTarget = "127.0.0.1:9100"
     @State private var selectedCupsPrinter = ""
-    @State private var showAdvancedPrinterOptions = false
 
     var body: some View {
         ScrollView {
@@ -572,8 +719,8 @@ struct PrintersTabView: View {
                 Text(state.t("PDF Auto-Save & Printers", "PDF 자동 저장 및 프린터"))
                     .font(.title2.bold())
                 Text(state.t(
-                    "Save prints directly to PDF or send them to a printer connected to your Mac — no external Windows virtual printer app needed.",
-                    "별도 Windows 가상 프린터 없이 PDF로 자동 저장하거나, Mac에 연결된 실제 프린터로 바로 출력할 수 있습니다."
+                    "Save prints directly to PDF or send them to a printer connected to your Mac.",
+                    "인쇄 결과를 PDF로 자동 저장하거나, Mac에 연결된 실제 프린터로 바로 출력할 수 있습니다."
                 ))
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -598,7 +745,7 @@ struct PrintersTabView: View {
                                     Button(state.t("Install Ghostscript Automatically", "Ghostscript 자동 설치")) {
                                         Task {
                                             await state.runAction(
-                                                label: state.t("Installing Ghostscript (PDF engine)...", "Ghostscript(PDF 엔진) 설치 중..."),
+                                                label: state.t("Installing Ghostscript...", "Ghostscript 설치 중..."),
                                                 arguments: ["runtime", "install-pdf"]
                                             )
                                         }
@@ -606,7 +753,7 @@ struct PrintersTabView: View {
                                     .buttonStyle(.borderedProminent)
                                     .disabled(state.isBusy)
                                 }
-                                Button(state.t("Download macOS .pkg Installer (No Terminal)", "macOS .pkg 설치 파일 받기 (터미널 불필요)")) {
+                                Button(state.t("Download macOS .pkg Installer", "macOS .pkg 설치 파일 받기")) {
                                     if let raw = rt.gsPkgURL, let url = URL(string: raw) {
                                         NSWorkspace.shared.open(url)
                                     }
@@ -620,313 +767,247 @@ struct PrintersTabView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(4)
                     }
-                } else if let rt = state.runtime, let gsBin = rt.gsBin {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
-                        Text(state.t("PDF Engine (Ghostscript) Ready:", "PDF 엔진(Ghostscript) 준비됨:"))
-                            .font(.caption.weight(.semibold))
-                        Text(gsBin)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
                 }
 
                 if state.containers.isEmpty {
                     ContentUnavailableView(
-                        state.t("No Containers Yet", "아직 컨테이너가 없습니다"),
+                        state.t("No Apps Installed Yet", "아직 설치된 앱이 없습니다"),
                         systemImage: "printer",
                         description: Text(state.t(
-                            "Create a container or install a module first, then attach PDF Auto-Save or a printer here.",
-                            "먼저 컨테이너를 만들거나 모듈을 설치한 뒤 PDF 자동 저장 또는 프린터를 연결해 주세요."
+                            "Install an app from Home first. PDF Auto-Save is enabled automatically during setup.",
+                            "홈에서 앱을 먼저 설치해 주세요. 설치할 때 PDF 자동 저장이 자동으로 켜집니다."
                         ))
                     )
                 } else {
-                    HStack {
-                        Text(state.t("Target Container:", "대상 컨테이너:")).font(.callout.weight(.medium))
-                        Picker(state.t("Container", "컨테이너"), selection: $state.selectedPrinterContainer) {
-                            ForEach(state.containers) { c in
-                                Text(c.name).tag(c.name)
-                            }
-                        }
-                        .frame(width: 240)
-                        .onChange(of: state.selectedPrinterContainer) { _, _ in
-                            Task { await state.refreshPrinters() }
-                        }
-                    }
-
-                    GroupBox(state.t(
-                        "Registered Printers in `\(state.selectedPrinterContainer)`",
-                        "'\(state.selectedPrinterContainer)'에 등록된 프린터"
-                    )) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            let list = state.printerInfo?.winePrinters ?? []
-                            if list.isEmpty {
-                                Text(state.t(
-                                    "No printers registered in this container yet.",
-                                    "이 컨테이너에 등록된 프린터가 없습니다."
-                                ))
-                                .foregroundStyle(.secondary)
-                            } else {
-                                ForEach(list, id: \.self) { p in
-                                    Label(p, systemImage: "printer.fill")
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
-                    }
-                }
-
-                GroupBox(state.t("1. PDF Auto-Save (Recommended)", "1. PDF 자동 저장 (권장)")) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    if state.containers.count > 1 {
                         HStack {
-                            Text(state.t("Save folder: \(pdfOutDir.path)", "저장 폴더: \(pdfOutDir.path)"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Spacer()
-                            Button(state.t("Choose Folder…", "폴더 선택…")) {
-                                if let dir = state.pickDirectory(title: state.t("Choose PDF Output Folder", "PDF 저장 폴더 선택")) {
-                                    pdfOutDir = dir
+                            Text(state.t("Target App Environment:", "대상 앱 환경:")).font(.callout.weight(.medium))
+                            Picker(state.t("Environment", "환경"), selection: $state.selectedPrinterContainer) {
+                                ForEach(state.containers) { c in
+                                    Text(c.name == "default"
+                                        ? state.t("Default Windows Apps", "기본 Windows 앱 환경")
+                                        : c.name)
+                                        .tag(c.name)
                                 }
                             }
-                            Button(state.t("Open Folder", "폴더 열기")) {
-                                NSWorkspace.shared.open(pdfOutDir)
+                            .frame(width: 240)
+                            .onChange(of: state.selectedPrinterContainer) { _, _ in
+                                Task { await state.refreshPrinters() }
                             }
                         }
-                        Toggle(
-                            state.t(
-                                "Open PDF in Preview automatically after printing",
-                                "출력 후 미리보기(Preview)로 PDF 자동 열기"
-                            ),
-                            isOn: $openAfterSave
-                        )
-                        Button(state.t(
-                            "Enable PDF Auto-Save",
-                            "PDF 자동 저장 등록"
-                        )) {
-                            let container = state.selectedPrinterContainer
-                            let outPath = pdfOutDir.path
-                            let openFlag = openAfterSave
-                            Task {
-                                var args = [
-                                    "printer", "install",
-                                    "--prefix", container,
-                                    "--mode", "pdf",
-                                    "--out-dir", outPath,
-                                ]
-                                if openFlag { args.append("--open") }
-                                await state.runAction(
-                                    label: state.t("Installing PDF printer...", "PDF 자동 저장 등록 중..."),
-                                    arguments: args
-                                )
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(state.isBusy || state.containers.isEmpty)
                     }
-                    .padding(6)
-                }
 
-                GroupBox(state.t("2. Printer", "2. 프린터")) {
-                    HStack {
-                        let cups = state.printerInfo?.resolvedCupsPrinters ?? []
-                        if cups.isEmpty {
-                            Text(state.t("No printers connected to this Mac.", "이 Mac에 연결된 프린터가 없습니다."))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Picker(state.t("Printer", "프린터"), selection: $selectedCupsPrinter) {
-                                ForEach(cups) { printer in
-                                    Text(printer.displayName).tag(printer.name)
+                    GroupBox(state.t("1. PDF Auto-Save (Recommended)", "1. PDF 자동 저장 (권장)")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(state.t("Save folder: \(pdfOutDir.path)", "저장 폴더: \(pdfOutDir.path)"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Button(state.t("Choose Folder…", "폴더 선택…")) {
+                                    if let dir = state.pickDirectory(title: state.t("Choose PDF Output Folder", "PDF 저장 폴더 선택")) {
+                                        pdfOutDir = dir
+                                    }
+                                }
+                                Button(state.t("Open Folder", "폴더 열기")) {
+                                    NSWorkspace.shared.open(pdfOutDir)
                                 }
                             }
-                            .onAppear {
-                                if selectedCupsPrinter.isEmpty, let first = cups.first {
-                                    selectedCupsPrinter = first.name
-                                }
-                            }
-                            Button(state.t("Connect Printer", "프린터 연결")) {
+                            Toggle(
+                                state.t(
+                                    "Open PDF in Preview automatically after printing",
+                                    "출력 후 미리보기(Preview)로 PDF 자동 열기"
+                                ),
+                                isOn: $openAfterSave
+                            )
+                            Button(state.t("Apply PDF Auto-Save", "PDF 자동 저장 적용")) {
                                 let container = state.selectedPrinterContainer
-                                let target = selectedCupsPrinter.isEmpty ? (cups.first?.name ?? "") : selectedCupsPrinter
-                                guard !target.isEmpty else { return }
+                                let outPath = pdfOutDir.path
+                                let openFlag = openAfterSave
                                 Task {
-                                    await state.runAction(
-                                        label: state.t("Connecting printer...", "프린터 연결 중..."),
-                                        arguments: [
-                                            "printer", "install",
-                                            "--prefix", container,
-                                            "--mode", "cups",
-                                            "--cups-printer", target,
-                                            "--no-default",
-                                        ]
-                                    )
-                                }
-                            }
-                            .disabled(state.isBusy || state.containers.isEmpty)
-                        }
-                    }
-                    .padding(6)
-                }
-
-                DisclosureGroup(
-                    state.t("Advanced: EXE-to-EXE TCP 9100 Bridge", "고급: EXE 간 TCP 9100 연동"),
-                    isExpanded: $showAdvancedPrinterOptions
-                ) {
-                    HStack {
-                        TextField("127.0.0.1:9100", text: $tcpTarget)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 200)
-                        Button(state.t(
-                            "Attach TCP Printer (Samsung CLP-680 Series)",
-                            "TCP 프린터 연결 (Samsung CLP-680 Series)"
-                        )) {
-                            let container = state.selectedPrinterContainer
-                            let target = tcpTarget.trimmingCharacters(in: .whitespacesAndNewlines)
-                            Task {
-                                await state.runAction(
-                                    label: state.t("Installing TCP 9100 printer...", "TCP 9100 프린터 등록 중..."),
-                                    arguments: [
+                                    var args = [
                                         "printer", "install",
                                         "--prefix", container,
-                                        "--mode", "tcp",
-                                        "--target", target,
-                                        "--no-default",
+                                        "--mode", "pdf",
+                                        "--out-dir", outPath,
                                     ]
-                                )
-                            }
-                        }
-                        .disabled(state.isBusy || state.containers.isEmpty)
-                    }
-                    .padding(.top, 6)
-                }
-                .font(.callout)
-            }
-            .padding(20)
-        }
-    }
-}
-
-struct RuntimeTabView: View {
-    @EnvironmentObject var state: AppState
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(state.t("Open-Source Runtime & PDF Engine", "런타임 · PDF 엔진 · 업데이트"))
-                    .font(.title2.bold())
-
-                GroupBox(state.t("1. WineCX Runtime (Windows App Execution)", "1. WineCX 런타임 (Windows 앱 실행 엔진)")) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let rt = state.runtime {
-                            HStack {
-                                Image(systemName: rt.wineInstalled ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .foregroundColor(rt.wineInstalled ? .green : .red)
-                                Text(rt.wineInstalled
-                                    ? state.t("WineCX Runtime Ready", "WineCX 런타임 준비됨")
-                                    : state.t("WineCX Runtime Not Installed", "WineCX 런타임 미설치"))
-                                    .font(.headline)
-                            }
-                            Text(state.t(
-                                "Wine binary: \(rt.wineBin ?? "(not installed)")",
-                                "Wine 경로: \(rt.wineBin ?? "(미설치)")"
-                            ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            Text(state.t("Runtime root: \(rt.runtimeRoot)", "런타임 폴더: \(rt.runtimeRoot)"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(state.t("State root: \(rt.stateRoot)", "데이터 폴더: \(rt.stateRoot)"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text(state.t("Checking runtime status...", "런타임 상태 확인 중...")).foregroundStyle(.secondary)
-                        }
-
-                        HStack {
-                            Button(state.t(
-                                "Install / Verify Open-Source WineCX 26.3.0",
-                                "오픈소스 WineCX 26.3.0 설치 / 확인"
-                            )) {
-                                Task {
+                                    if openFlag { args.append("--open") }
                                     await state.runAction(
-                                        label: state.t("Installing WineCX runtime...", "WineCX 런타임 설치 중..."),
-                                        arguments: ["runtime", "install"]
+                                        label: state.t("Configuring PDF Auto-Save...", "PDF 자동 저장 설정 중..."),
+                                        arguments: args
                                     )
                                 }
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(state.isBusy)
+                        }
+                        .padding(6)
+                    }
 
-                            Button(state.t("Open State Folder", "데이터 폴더 열기")) {
-                                if let root = state.runtime?.stateRoot {
-                                    NSWorkspace.shared.open(URL(fileURLWithPath: root))
+                    GroupBox(state.t("2. Printer", "2. 프린터")) {
+                        HStack {
+                            let cups = state.printerInfo?.resolvedCupsPrinters ?? []
+                            if cups.isEmpty {
+                                Text(state.t("No printers connected to this Mac.", "이 Mac에 연결된 프린터가 없습니다."))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Picker(state.t("Printer", "프린터"), selection: $selectedCupsPrinter) {
+                                    ForEach(cups) { printer in
+                                        Text(printer.displayName).tag(printer.name)
+                                    }
                                 }
+                                .onAppear {
+                                    if selectedCupsPrinter.isEmpty, let first = cups.first {
+                                        selectedCupsPrinter = first.name
+                                    }
+                                }
+                                Button(state.t("Connect Printer", "프린터 연결")) {
+                                    let container = state.selectedPrinterContainer
+                                    let target = selectedCupsPrinter.isEmpty ? (cups.first?.name ?? "") : selectedCupsPrinter
+                                    guard !target.isEmpty else { return }
+                                    Task {
+                                        await state.runAction(
+                                            label: state.t("Connecting printer...", "프린터 연결 중..."),
+                                            arguments: [
+                                                "printer", "install",
+                                                "--prefix", container,
+                                                "--mode", "cups",
+                                                "--cups-printer", target,
+                                                "--no-default",
+                                            ]
+                                        )
+                                    }
+                                }
+                                .disabled(state.isBusy)
                             }
                         }
-                        .padding(.top, 4)
+                        .padding(6)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(6)
                 }
+            }
+            .padding(22)
+        }
+    }
+}
 
-                GroupBox(state.t(
-                    "2. Ghostscript PDF Engine (PDF Auto-Save & Printing)",
-                    "2. Ghostscript PDF 엔진 (PDF 자동 저장 · 프린터 출력)"
-                )) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let rt = state.runtime {
-                            HStack {
-                                Image(systemName: rt.gsInstalled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundColor(rt.gsInstalled ? .green : .orange)
-                                Text(rt.gsInstalled
-                                    ? state.t("Ghostscript Ready", "Ghostscript 준비됨")
-                                    : state.t("Ghostscript Not Installed", "Ghostscript 미설치"))
-                                    .font(.headline)
+// MARK: - Advanced Tab (Power-User Containers, Runtime, Updates, Developer Tools)
+
+struct AdvancedTabView: View {
+    @EnvironmentObject var state: AppState
+    @State private var newName = ""
+    @State private var newPrinterMode: UIPrinterMode = .pdf
+    @State private var installMode: UIInstallMode = .interactive
+    @State private var containerToDelete: ContainerItem?
+    @State private var extensionID = ""
+    @State private var tcpTarget = "127.0.0.1:9100"
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(state.t("Advanced & Developer Settings", "고급 및 개발자 설정"))
+                    .font(.title2.bold())
+                Text(state.t(
+                    "Manage isolated Windows containers, inspect runtime binaries, check app updates, or configure developer options.",
+                    "분리된 가상 Windows 컨테이너를 직접 만들거나, 런타임 경로·업데이트·개발자 옵션을 관리합니다."
+                ))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+                // 1. Virtual Windows Containers
+                GroupBox(state.t("Virtual Windows Containers (drive_c)", "가상 Windows 컨테이너 (drive_c)")) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            TextField(
+                                state.t("New isolated container name (e.g. work-app)", "새 컨테이너 이름 (예: work-app)"),
+                                text: $newName
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            Picker(state.t("Printer", "프린터"), selection: $newPrinterMode) {
+                                ForEach(UIPrinterMode.allCases) { m in
+                                    Text(m.title(state.language)).tag(m)
+                                }
                             }
-                            Text(state.t(
-                                "Ghostscript binary: \(rt.gsBin ?? "(not installed)")",
-                                "Ghostscript 경로: \(rt.gsBin ?? "(미설치)")"
-                            ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            Text(state.t(
-                                "Converts print output to PDF (~/Desktop/PortConduit_*.pdf) and enables printing on macOS 14+.",
-                                "인쇄 결과를 PDF(~/Desktop/PortConduit_*.pdf)로 변환하고, macOS 14 이상에서 실제 프린터 출력을 지원합니다."
-                            ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .frame(width: 190)
+                            Button(state.t("Create", "생성")) {
+                                let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !trimmed.isEmpty else { return }
+                                let mode = newPrinterMode
+                                Task {
+                                    var args = ["container", "create", trimmed, "--printer", mode.cliValue]
+                                    if mode == .cups, let firstCups = state.printerInfo?.cupsPrinters.first {
+                                        args += ["--cups-printer", firstCups]
+                                    }
+                                    await state.runAction(
+                                        label: state.t("Creating container \(trimmed)...", "컨테이너 '\(trimmed)' 생성 중..."),
+                                        arguments: args
+                                    )
+                                    newName = ""
+                                }
+                            }
+                            .disabled(state.isBusy || newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
 
-                            HStack {
-                                if !rt.gsInstalled && rt.brewAvailable {
-                                    Button(state.t("Install Ghostscript Automatically", "Ghostscript 자동 설치")) {
-                                        Task {
-                                            await state.runAction(
-                                                label: state.t("Installing Ghostscript (PDF engine)...", "Ghostscript(PDF 엔진) 설치 중..."),
-                                                arguments: ["runtime", "install-pdf"]
-                                            )
+                        HStack {
+                            Text(state.t("Install mode:", "설치 방식:")).font(.caption).foregroundStyle(.secondary)
+                            Picker(state.t("Install Mode", "설치 방식"), selection: $installMode) {
+                                ForEach(UIInstallMode.allCases) { mode in
+                                    Text(mode.title(state.language)).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 320)
+                        }
+
+                        if state.containers.isEmpty {
+                            Text(state.t("No containers created yet.", "생성된 컨테이너가 없습니다."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(state.containers) { container in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(container.name).font(.callout.weight(.semibold))
+                                        Text(container.driveC)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Button(state.t("Open C:", "C: 열기")) {
+                                        NSWorkspace.shared.open(URL(fileURLWithPath: container.driveC))
+                                    }
+                                    .controlSize(.small)
+                                    Button(state.t("Install .EXE…", ".EXE 설치…")) {
+                                        if let url = state.pickExeFile(title: state.t("Install .exe into \(container.name)", "\(container.name)에 설치할 .exe 선택")) {
+                                            let chosen = installMode
+                                            Task {
+                                                await state.runAction(
+                                                    label: state.t("Installing \(url.lastPathComponent)...", "\(url.lastPathComponent) 설치 중..."),
+                                                    arguments: ["install", url.path, "--prefix", container.name, chosen.cliFlag]
+                                                )
+                                            }
                                         }
                                     }
-                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                                    .disabled(state.isBusy)
+                                    Button(role: .destructive) {
+                                        containerToDelete = container
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .controlSize(.small)
                                     .disabled(state.isBusy)
                                 }
-                                Button(state.t("Download Official macOS .pkg (No Terminal)", "공식 macOS .pkg 받기 (터미널 불필요)")) {
-                                    if let raw = rt.gsPkgURL, let url = URL(string: raw) {
-                                        NSWorkspace.shared.open(url)
-                                    }
-                                }
+                                .padding(.vertical, 2)
                             }
-                            .padding(.top, 4)
-                        } else {
-                            Text(state.t("Checking PDF engine status...", "PDF 엔진 상태 확인 중...")).foregroundStyle(.secondary)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
                 }
 
-                GroupBox(state.t("3. App Updates", "3. 앱 업데이트")) {
+                // 2. App Updates
+                GroupBox(state.t("App Updates", "앱 업데이트")) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(state.t("Installed version: \(state.appVersion)", "설치된 버전: \(state.appVersion)"))
@@ -940,13 +1021,6 @@ struct RuntimeTabView: View {
                                     .foregroundColor(check.updateAvailable ? .accentColor : .green)
                             }
                         }
-                        Text(state.t(
-                            "Updates verify SHA256SUMS.txt, bundle identifier, and code signature before replacing PortConduit.app in place. Your containers and Chrome bridge stay intact.",
-                            "업데이트 전 SHA256SUMS.txt, 번들 ID, 코드 서명을 검증한 뒤 앱을 교체합니다. 기존 컨테이너와 Chrome 브릿지 설정은 유지됩니다."
-                        ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
                         HStack {
                             Button(state.isCheckingUpdate
                                 ? state.t("Checking…", "확인 중…")
@@ -970,17 +1044,159 @@ struct RuntimeTabView: View {
                                     Button(state.t("Open Release Page", "릴리즈 페이지 열기")) {
                                         NSWorkspace.shared.open(url)
                                     }
-                                    .buttonStyle(.borderedProminent)
                                 }
                             }
                         }
-                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+
+                // 3. Runtime & PDF Engine Details
+                GroupBox(state.t("Runtime & PDF Engine", "런타임 및 PDF 엔진 상세")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let rt = state.runtime {
+                            Text(state.t("Wine: \(rt.wineBin ?? "(not installed)")", "Wine: \(rt.wineBin ?? "(미설치)")"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(state.t("Ghostscript: \(rt.gsBin ?? "(not installed)")", "Ghostscript: \(rt.gsBin ?? "(미설치)")"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(state.t("Data folder: \(rt.stateRoot)", "데이터 폴더: \(rt.stateRoot)"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack {
+                            Button(state.t("Install / Verify WineCX", "WineCX 설치 / 확인")) {
+                                Task {
+                                    await state.runAction(
+                                        label: state.t("Installing WineCX...", "WineCX 설치 중..."),
+                                        arguments: ["runtime", "install"]
+                                    )
+                                }
+                            }
+                            .disabled(state.isBusy)
+
+                            Button(state.t("Open Data Folder", "데이터 폴더 열기")) {
+                                if let root = state.runtime?.stateRoot {
+                                    NSWorkspace.shared.open(URL(fileURLWithPath: root))
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+
+                // 4. Browser Bridge & TCP 9100 Developer Options
+                GroupBox(state.t("Browser Bridge & TCP 9100 (Developer)", "브라우저 브릿지 및 TCP 9100 (개발자)")) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Button(state.t("Connect Official Extension", "공식 확장 연결")) {
+                                Task {
+                                    await state.runAction(
+                                        label: state.t("Connecting Native Messaging...", "Native Messaging 연결 중..."),
+                                        arguments: ["native-host", "install"]
+                                    )
+                                }
+                            }
+                            .disabled(state.isBusy)
+
+                            Button(state.t("Disconnect", "연결 해제")) {
+                                Task {
+                                    await state.runAction(
+                                        label: state.t("Disconnecting Native Messaging...", "Native Messaging 연결 해제 중..."),
+                                        arguments: ["native-host", "uninstall"]
+                                    )
+                                }
+                            }
+                            .disabled(state.isBusy)
+
+                            Button(state.t("Reveal extension/", "extension/ 폴더 열기")) {
+                                if let ext = ConduitCLI.resolveExtensionDir() {
+                                    NSWorkspace.shared.open(ext)
+                                } else {
+                                    state.lastError = state.t("Could not locate extension/ directory.", "extension/ 폴더를 찾을 수 없습니다.")
+                                }
+                            }
+
+                            Button(state.isHttpBridgeRunning
+                                ? state.t("Stop HTTP Fallback", "HTTP 서버 중지")
+                                : state.t("Start HTTP Fallback", "HTTP 서버 시작"))
+                            {
+                                state.toggleHttpBridge()
+                            }
+                        }
+
+                        HStack {
+                            TextField(
+                                state.t("Custom 32-character unpacked Extension ID", "개발용 32자리 압축해제 확장 ID"),
+                                text: $extensionID
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            Button(state.t("Register Custom ID", "커스텀 ID 등록")) {
+                                let id = extensionID.trimmingCharacters(in: .whitespacesAndNewlines)
+                                Task {
+                                    await state.runAction(
+                                        label: state.t("Registering custom Extension ID...", "커스텀 확장 ID 등록 중..."),
+                                        arguments: ["native-host", "install", "--extension-id", id]
+                                    )
+                                }
+                            }
+                            .disabled(state.isBusy || extensionID.trimmingCharacters(in: .whitespacesAndNewlines).count != 32)
+                        }
+
+                        HStack {
+                            TextField("127.0.0.1:9100", text: $tcpTarget)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 180)
+                            Button(state.t("Attach TCP 9100 Printer", "TCP 9100 프린터 연결")) {
+                                let container = state.selectedPrinterContainer
+                                let target = tcpTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+                                Task {
+                                    await state.runAction(
+                                        label: state.t("Attaching TCP 9100 printer...", "TCP 9100 프린터 연결 중..."),
+                                        arguments: [
+                                            "printer", "install",
+                                            "--prefix", container,
+                                            "--mode", "tcp",
+                                            "--target", target,
+                                            "--no-default",
+                                        ]
+                                    )
+                                }
+                            }
+                            .disabled(state.isBusy || state.containers.isEmpty)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
                 }
             }
-            .padding(20)
+            .padding(22)
+        }
+        .alert(
+            state.t("Delete Container?", "컨테이너를 삭제할까요?"),
+            isPresented: Binding(
+                get: { containerToDelete != nil },
+                set: { if !$0 { containerToDelete = nil } }
+            ),
+            presenting: containerToDelete
+        ) { target in
+            Button(state.t("Cancel", "취소"), role: .cancel) {}
+            Button(state.t("Delete", "삭제"), role: .destructive) {
+                Task {
+                    await state.runAction(
+                        label: state.t("Deleting container \(target.name)...", "컨테이너 '\(target.name)' 삭제 중..."),
+                        arguments: ["container", "delete", target.name, "--confirm"]
+                    )
+                }
+            }
+        } message: { target in
+            Text(state.t(
+                "This permanently deletes '\(target.name)' and its virtual Windows C: drive (\(target.driveC)).",
+                "'\(target.name)' 컨테이너와 내부 가상 Windows C: 드라이브(\(target.driveC))가 영구 삭제됩니다."
+            ))
         }
     }
 }

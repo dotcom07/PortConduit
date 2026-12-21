@@ -402,6 +402,12 @@ pub fn install_native_host(
     Ok(installed)
 }
 
+pub fn is_native_host_installed() -> bool {
+    browser_native_host_dirs()
+        .iter()
+        .any(|dir| dir.join(format!("{NATIVE_HOST_NAME}.json")).is_file())
+}
+
 pub fn uninstall_native_host(state_dir: &Path) -> Vec<PathBuf> {
     let mut removed = Vec::new();
     for dir in browser_native_host_dirs() {

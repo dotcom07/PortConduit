@@ -43,8 +43,25 @@ enum UIPrinterMode: String, CaseIterable, Identifiable {
     }
 }
 
+struct PendingExeDrop: Identifiable {
+    let id = UUID()
+    let fileURL: URL
+    let matchedModule: ModuleItem?
+}
+
+struct DetectedDownload: Identifiable {
+    var id: String { module.id }
+    let module: ModuleItem
+    let fileURL: URL
+}
+
 @MainActor
 final class AppState: ObservableObject {
+    static let chromeWebStoreURL = URL(
+        string: "https://chromewebstore.google.com/detail/ccocdilknjamilicicfelonicafkpjom"
+    )!
+    static let officialExtensionID = "ccocdilknjamilicicfelonicafkpjom"
+
     @Published var language: AppLanguage = AppLanguage.loadSaved() {
         didSet { language.save() }
     }
@@ -53,12 +70,15 @@ final class AppState: ObservableObject {
     @Published var modules: [ModuleItem] = []
     @Published var containers: [ContainerItem] = []
     @Published var printerInfo: PrinterListResult?
-    @Published var selectedPrinterContainer: String = "digitalzone-reportx"
+    @Published var selectedPrinterContainer: String = "default"
+    @Published var detectedDownloads: [DetectedDownload] = []
+    @Published var pendingDrop: PendingExeDrop?
 
     @Published var isBusy = false
     @Published var busyLabel = ""
     @Published var logs: String = ""
     @Published var lastError: String?
+    @Published var showActivityLog = false
 
     @Published var updateCheck: UpdateCheck?
     @Published var updateBannerDismissed = false
@@ -72,12 +92,17 @@ final class AppState: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
     }
 
-    func t(_ en: String, _ ko: String) -> String {
-        language.pick(en, ko)
+    var isEnvironmentReady: Bool {
+        guard let rt = runtime else { return false }
+        return rt.wineInstalled && rt.gsInstalled && rt.isNativeHostInstalled
     }
 
     var isHttpBridgeRunning: Bool {
         httpBridgeProcess?.isRunning == true
+    }
+
+    func t(_ en: String, _ ko: String) -> String {
+        language.pick(en, ko)
     }
 
     func appendLog(_ text: String) {
@@ -115,7 +140,48 @@ final class AppState: ObservableObject {
             }
         }
 
+        scanDownloadsForModules()
         await refreshPrinters()
+    }
+
+    /// Scans ~/Downloads for any known module installer that hasn't been installed yet.
+    func scanDownloadsForModules() {
+        let fm = FileManager.default
+        let downloads = fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+        guard let entries = try? fm.contentsOfDirectory(
+            at: downloads,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            detectedDownloads = []
+            return
+        }
+
+        var found: [DetectedDownload] = []
+        for mod in modules where !mod.installed {
+            guard let expected = mod.installerFilename?.lowercased(), !expected.isEmpty else {
+                continue
+            }
+            if let match = entries.first(where: { $0.lastPathComponent.lowercased() == expected }) {
+                found.append(DetectedDownload(module: mod, fileURL: match))
+            }
+        }
+        detectedDownloads = found
+    }
+
+    func handleExeSelection(_ url: URL) {
+        let lower = url.lastPathComponent.lowercased()
+        guard lower.hasSuffix(".exe") else {
+            lastError = t(
+                "Please drop or select a Windows .exe file.",
+                "Windows 설치 또는 실행 파일(.exe)을 선택해 주세요."
+            )
+            return
+        }
+        let matched = modules.first { mod in
+            mod.installerFilename?.lowercased() == lower
+        }
+        pendingDrop = PendingExeDrop(fileURL: url, matchedModule: matched)
     }
 
     func refreshPrinters() async {
@@ -125,6 +191,164 @@ final class AppState: ObservableObject {
         if out.exitCode == 0, let data = out.stdout.data(using: .utf8) {
             printerInfo = try? JSONDecoder().decode(PrinterListResult.self, from: data)
         }
+    }
+
+    @discardableResult
+    private func executeCLI(label: String, arguments: [String]) async -> Bool {
+        busyLabel = label
+        appendLog("\n$ portconduit \(arguments.joined(separator: " "))\n")
+        let res = await ConduitCLI.run(arguments: arguments) { chunk in
+            Task { @MainActor in
+                self.appendLog(chunk)
+            }
+        }
+        if res.exitCode != 0 {
+            let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            lastError = msg.isEmpty ? "Command exited with code \(res.exitCode)" : msg
+            appendLog("[exit \(res.exitCode)]\n")
+            return false
+        }
+        appendLog("[done]\n")
+        return true
+    }
+
+    func runAction(label: String, arguments: [String]) async {
+        guard !isBusy else { return }
+        isBusy = true
+        lastError = nil
+        _ = await executeCLI(label: label, arguments: arguments)
+        isBusy = false
+        busyLabel = ""
+        await refreshAll()
+    }
+
+    /// One-click guided environment setup: WineCX + Ghostscript (if Homebrew) + Native Messaging.
+    func prepareEnvironmentOneClick() async {
+        guard !isBusy else { return }
+        isBusy = true
+        lastError = nil
+
+        if runtime?.wineInstalled != true {
+            let ok = await executeCLI(
+                label: t("Installing WineCX runtime...", "Windows 실행 엔진(WineCX) 설치 중..."),
+                arguments: ["runtime", "install"]
+            )
+            if !ok {
+                isBusy = false
+                busyLabel = ""
+                await refreshAll()
+                return
+            }
+        }
+
+        if runtime?.gsInstalled != true, runtime?.brewAvailable == true {
+            _ = await executeCLI(
+                label: t("Installing PDF engine (Ghostscript)...", "PDF 저장 엔진(Ghostscript) 설치 중..."),
+                arguments: ["runtime", "install-pdf"]
+            )
+        }
+
+        if runtime?.isNativeHostInstalled != true {
+            _ = await executeCLI(
+                label: t("Connecting Chrome bridge...", "Chrome 브라우저 연결 중..."),
+                arguments: ["native-host", "install"]
+            )
+        }
+
+        isBusy = false
+        busyLabel = ""
+        await refreshAll()
+    }
+
+    /// Sets up a matched compatibility module (auto-installing Wine and connecting Chrome bridge if needed).
+    func setupModuleOneClick(module: ModuleItem, exeURL: URL, interactive: Bool) async {
+        guard !isBusy else { return }
+        isBusy = true
+        lastError = nil
+
+        if runtime?.wineInstalled != true {
+            let ok = await executeCLI(
+                label: t("Installing WineCX runtime...", "Windows 실행 엔진(WineCX) 설치 중..."),
+                arguments: ["runtime", "install"]
+            )
+            if !ok {
+                isBusy = false
+                busyLabel = ""
+                await refreshAll()
+                return
+            }
+        }
+
+        let flag = interactive ? "--interactive" : "--silent"
+        let ok = await executeCLI(
+            label: t("Setting up \(module.name)...", "\(module.name) 설치 및 설정 중..."),
+            arguments: ["setup", module.id, exeURL.path, flag]
+        )
+
+        if ok && module.hasBridge && runtime?.isNativeHostInstalled != true {
+            _ = await executeCLI(
+                label: t("Connecting Chrome bridge...", "Chrome 브라우저 연결 중..."),
+                arguments: ["native-host", "install"]
+            )
+        }
+
+        isBusy = false
+        busyLabel = ""
+        await refreshAll()
+    }
+
+    /// Installs or runs any general Windows .exe into the default container (or a chosen one).
+    func handleGenericExe(
+        exeURL: URL,
+        runDirectly: Bool,
+        enablePDF: Bool,
+        interactive: Bool,
+        containerName: String = "default"
+    ) async {
+        guard !isBusy else { return }
+        isBusy = true
+        lastError = nil
+
+        if runtime?.wineInstalled != true {
+            let ok = await executeCLI(
+                label: t("Installing WineCX runtime...", "Windows 실행 엔진(WineCX) 설치 중..."),
+                arguments: ["runtime", "install"]
+            )
+            if !ok {
+                isBusy = false
+                busyLabel = ""
+                await refreshAll()
+                return
+            }
+        }
+
+        if runDirectly {
+            var args = ["run", exeURL.path, "--prefix", containerName]
+            if enablePDF {
+                args += ["--with-printer", "pdf"]
+            }
+            _ = await executeCLI(
+                label: t("Running \(exeURL.lastPathComponent)...", "\(exeURL.lastPathComponent) 실행 중..."),
+                arguments: args
+            )
+        } else {
+            let flag = interactive ? "--interactive" : "--silent"
+            let printerVal = enablePDF ? "pdf" : "none"
+            _ = await executeCLI(
+                label: t("Installing \(exeURL.lastPathComponent)...", "\(exeURL.lastPathComponent) 설치 중..."),
+                arguments: [
+                    "install", exeURL.path,
+                    "--prefix", containerName,
+                    "--no-module",
+                    flag,
+                    "--printer", printerVal,
+                ]
+            )
+        }
+
+        isBusy = false
+        busyLabel = ""
+        await refreshAll()
     }
 
     func checkForUpdates(silent: Bool = false) async {
@@ -186,32 +410,6 @@ final class AppState: ObservableObject {
         ))
         ConduitCLI.installStagedUpdateAndRelaunch(staged)
         NSApplication.shared.terminate(nil)
-    }
-
-    func runAction(label: String, arguments: [String]) async {
-        guard !isBusy else { return }
-        isBusy = true
-        busyLabel = label
-        lastError = nil
-        appendLog("\n$ portconduit \(arguments.joined(separator: " "))\n")
-
-        let res = await ConduitCLI.run(arguments: arguments) { chunk in
-            Task { @MainActor in
-                self.appendLog(chunk)
-            }
-        }
-
-        if res.exitCode != 0 {
-            let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            lastError = msg.isEmpty ? "Command exited with code \(res.exitCode)" : msg
-            appendLog("[exit \(res.exitCode)]\n")
-        } else {
-            appendLog("[done]\n")
-        }
-
-        isBusy = false
-        busyLabel = ""
-        await refreshAll()
     }
 
     func toggleHttpBridge() {

@@ -9,6 +9,11 @@ struct RuntimeStatus: Codable {
     let gsBin: String?
     let brewAvailable: Bool
     let gsPkgURL: String?
+    let nativeHostInstalled: Bool?
+
+    var isNativeHostInstalled: Bool {
+        nativeHostInstalled ?? false
+    }
 
     enum CodingKeys: String, CodingKey {
         case stateRoot = "state_root"
@@ -19,6 +24,7 @@ struct RuntimeStatus: Codable {
         case gsBin = "gs_bin"
         case brewAvailable = "brew_available"
         case gsPkgURL = "gs_pkg_url"
+        case nativeHostInstalled = "native_host_installed"
     }
 }
 
