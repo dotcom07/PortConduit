@@ -43,6 +43,31 @@ struct RootView: View {
                     }
                     .padding(10)
                     .background(Color.orange.opacity(0.12))
+                } else if let check = state.updateCheck, check.updateAvailable, !state.updateBannerDismissed {
+                    HStack {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .foregroundColor(.accentColor)
+                        Text("PortConduit \(check.latestTag) is available (current: \(check.currentVersion)).")
+                            .font(.callout)
+                        Spacer()
+                        if check.inPlaceSupported {
+                            Button("Update & Relaunch…") {
+                                state.confirmAppUpdate = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(state.isBusy || state.isStagingUpdate)
+                        } else if let url = URL(string: check.releaseURL) {
+                            Button("View Release") {
+                                NSWorkspace.shared.open(url)
+                            }
+                            .controlSize(.small)
+                        }
+                        Button("Dismiss") { state.updateBannerDismissed = true }
+                            .controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(Color.accentColor.opacity(0.1))
                 }
 
                 Group {
@@ -98,6 +123,23 @@ struct RootView: View {
         }
         .task {
             await state.refreshAll()
+            await state.checkForUpdates(silent: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .portconduitCheckForUpdates)) { _ in
+            selectedTab = .runtime
+            Task { await state.checkForUpdates(silent: false) }
+        }
+        .alert("Update PortConduit?", isPresented: $state.confirmAppUpdate) {
+            Button("Cancel", role: .cancel) {}
+            Button("Update & Relaunch") {
+                Task { await state.installAppUpdate() }
+            }
+        } message: {
+            if let check = state.updateCheck {
+                Text("Download PortConduit \(check.latestTag), verify SHA256SUMS.txt, bundle identifier, and code signature, replace PortConduit.app in place, and relaunch. Your containers and settings stay intact.")
+            } else {
+                Text("Download and install the latest verified PortConduit release.")
+            }
         }
     }
 }
@@ -716,6 +758,48 @@ struct RuntimeTabView: View {
                         } else {
                             Text("Checking PDF engine status...").foregroundStyle(.secondary)
                         }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+                GroupBox("3. App Updates") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Installed version: \(state.appVersion)")
+                                .font(.callout.weight(.medium))
+                            Spacer()
+                            if let check = state.updateCheck {
+                                Text(check.updateAvailable ? "Update available: \(check.latestTag)" : "Up to date (\(check.latestTag))")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(check.updateAvailable ? .accentColor : .green)
+                            }
+                        }
+                        Text("Updates verify SHA256SUMS.txt, bundle identifier, and code signature before replacing PortConduit.app in place. Your containers and Chrome bridge stay intact.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        HStack {
+                            Button(state.isCheckingUpdate ? "Checking…" : "Check for Updates") {
+                                Task { await state.checkForUpdates(silent: false) }
+                            }
+                            .disabled(state.isCheckingUpdate || state.isBusy)
+
+                            if let check = state.updateCheck, check.updateAvailable {
+                                if check.inPlaceSupported {
+                                    Button("Update to \(check.latestTag) & Relaunch…") {
+                                        state.confirmAppUpdate = true
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(state.isBusy || state.isStagingUpdate)
+                                } else if let url = URL(string: check.releaseURL) {
+                                    Button("Open Release Page") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                }
+                            }
+                        }
+                        .padding(.top, 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)

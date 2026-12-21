@@ -23,6 +23,7 @@ use portconduit::{
         OFFICIAL_MACOS_GS_PKG_PAGE, detect_brew, detect_gs, detect_wine, install_gs,
         install_runtime,
     },
+    update::{UpdateOptions, check_for_updates, current_version, execute_update, stage_update},
 };
 use serde_json::json;
 use std::{env, path::PathBuf, process::ExitCode};
@@ -103,6 +104,10 @@ COMMANDS:
 
   native-host uninstall
       Remove registered Native Messaging host manifests.
+
+  update [--check | --stage | --confirm] [--json] [--force]
+         [--include-prereleases | --stable-only] [--app-path <path>]
+      Check for, stage, or install verified PortConduit.app updates from GitHub Releases.
 
   print-sink --mode pdf|tcp|cups [--out-dir <dir>] [--target <host:port>]
              [--printer <cups-name>] [--open] [--keep-ps]
@@ -1036,6 +1041,91 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
             }
 
             run_exe_foreground(&runtime, &prefix, &exe, &exe_args, dll_overrides.as_deref())
+        }
+        "update" => {
+            let mut mode = "check";
+            let mut json_out = false;
+            let mut opts = UpdateOptions::default();
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--check" => mode = "check",
+                    "--stage" => mode = "stage",
+                    "--confirm" => mode = "apply",
+                    "--json" => json_out = true,
+                    "--force" => opts.force = true,
+                    "--include-prereleases" => opts.include_prereleases = true,
+                    "--stable-only" => opts.include_prereleases = false,
+                    "--app-path" => {
+                        opts.app_path = Some(PathBuf::from(take_opt(args, &mut i, "--app-path")?))
+                    }
+                    other => return Err(format!("Unknown option: {other}")),
+                }
+                i += 1;
+            }
+            match mode {
+                "check" => {
+                    let check = check_for_updates(&opts)?;
+                    if json_out {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&check)
+                                .map_err(|e| format!("JSON encode error: {e}"))?
+                        );
+                    } else if check.update_available {
+                        println!(
+                            "Update available: {} -> {} ({})",
+                            check.current_version, check.latest_tag, check.release_url
+                        );
+                    } else {
+                        println!(
+                            "PortConduit {} is up to date (latest: {}).",
+                            check.current_version, check.latest_tag
+                        );
+                    }
+                    Ok(0)
+                }
+                "stage" => {
+                    let staged = stage_update(&opts)?;
+                    if json_out {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&staged)
+                                .map_err(|e| format!("JSON encode error: {e}"))?
+                        );
+                    } else {
+                        println!(
+                            "Staged verified update {} -> {}",
+                            staged.check.latest_tag,
+                            staged.staged_app.display()
+                        );
+                    }
+                    Ok(0)
+                }
+                "apply" => {
+                    let report = execute_update(&opts)?;
+                    if json_out {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&report)
+                                .map_err(|e| format!("JSON encode error: {e}"))?
+                        );
+                    } else if report.status == "updated" {
+                        println!(
+                            "Updated PortConduit {} -> {} ({})",
+                            report.previous_version, report.updated_version, report.tag
+                        );
+                    } else {
+                        println!(
+                            "PortConduit {} is already up to date (latest: {}).",
+                            current_version(),
+                            report.tag
+                        );
+                    }
+                    Ok(0)
+                }
+                _ => unreachable!(),
+            }
         }
         other => Err(format!(
             "Unknown command `{other}`. Run `portconduit --help`."

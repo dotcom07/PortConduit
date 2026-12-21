@@ -70,6 +70,52 @@ struct PrinterListResult: Codable {
     }
 }
 
+struct UpdateCheck: Decodable, Equatable {
+    let currentVersion: String
+    let latestTag: String
+    let latestVersion: String
+    let updateAvailable: Bool
+    let prerelease: Bool
+    let assetName: String
+    let downloadURL: String
+    let checksumsURL: String
+    let releaseURL: String
+    let releaseNotes: String
+    let appPath: String?
+    let inPlaceSupported: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case currentVersion = "current_version"
+        case latestTag = "latest_tag"
+        case latestVersion = "latest_version"
+        case updateAvailable = "update_available"
+        case prerelease
+        case assetName = "asset_name"
+        case downloadURL = "download_url"
+        case checksumsURL = "checksums_url"
+        case releaseURL = "release_url"
+        case releaseNotes = "release_notes"
+        case appPath = "app_path"
+        case inPlaceSupported = "in_place_supported"
+    }
+}
+
+struct StagedUpdate: Decodable, Equatable {
+    let check: UpdateCheck
+    let stageDir: String
+    let stagedApp: String
+    let targetApp: String
+    let archiveSha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case check
+        case stageDir = "stage_dir"
+        case stagedApp = "staged_app"
+        case targetApp = "target_app"
+        case archiveSha256 = "archive_sha256"
+    }
+}
+
 struct CommandOutput {
     let exitCode: Int32
     let stdout: String
@@ -229,5 +275,42 @@ enum ConduitCLI {
                 )
             }
         }
+    }
+
+    static func installStagedUpdateAndRelaunch(_ staged: StagedUpdate) {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let script = """
+        for _ in $(seq 1 100); do
+          kill -0 "$1" 2>/dev/null || break
+          sleep 0.2
+        done
+        TARGET="$2"
+        STAGED="$3"
+        STAGE_DIR="$4"
+        PREV="$STAGE_DIR/previous.app"
+        if [ -e "$TARGET" ]; then
+          [ "$(defaults read "$TARGET/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "org.portconduit.PortConduit" ] || exit 1
+          mv "$TARGET" "$PREV" || exit 1
+        fi
+        if ! /usr/bin/ditto "$STAGED" "$TARGET" || ! /usr/bin/codesign --verify --deep --strict "$TARGET"; then
+          rm -rf "$TARGET"
+          [ -d "$PREV" ] && mv "$PREV" "$TARGET"
+          exit 1
+        fi
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$TARGET/Contents/Helpers/portconduit" "$HOME/.local/bin/portconduit" || true
+        rm -rf "$STAGE_DIR"
+        /usr/bin/open "$TARGET"
+        """
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = [
+            "-c", script, "--",
+            String(pid), staged.targetApp, staged.stagedApp, staged.stageDir,
+        ]
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
     }
 }

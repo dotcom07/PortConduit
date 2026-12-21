@@ -6,3 +6,4 @@ pub mod paths;
 pub mod prefix;
 pub mod printer;
 pub mod runtime;
+pub mod update;

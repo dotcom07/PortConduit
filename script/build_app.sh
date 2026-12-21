@@ -8,8 +8,10 @@ APP_SRC="$REPO_ROOT/apps/PortConduit"
 DIST_DIR="$REPO_ROOT/local/dist"
 APP_BUNDLE="$DIST_DIR/PortConduit.app"
 
-echo "==> [1/3] Building Rust CLI (portconduit)..."
-cargo build --release --manifest-path "$REPO_ROOT/Cargo.toml"
+APP_VERSION="${PORTCONDUIT_APP_VERSION:-0.1.0-alpha.3}"
+
+echo "==> [1/3] Building Rust CLI (portconduit ${APP_VERSION})..."
+PORTCONDUIT_BUILD_VERSION="$APP_VERSION" cargo build --release --manifest-path "$REPO_ROOT/Cargo.toml"
 mkdir -p "$REPO_ROOT/local/bin"
 cp "$REPO_ROOT/target/release/portconduit" "$REPO_ROOT/local/bin/portconduit"
 chmod +x "$REPO_ROOT/local/bin/portconduit"
@@ -35,8 +37,6 @@ for manifest in "$REPO_ROOT"/modules/*/module.toml; do
   mkdir -p "$APP_BUNDLE/Contents/Resources/modules/$mod_name"
   cp "$manifest" "$APP_BUNDLE/Contents/Resources/modules/$mod_name/module.toml"
 done
-
-APP_VERSION="${PORTCONDUIT_APP_VERSION:-0.1.0}"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

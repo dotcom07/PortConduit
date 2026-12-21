@@ -40,7 +40,17 @@ final class AppState: ObservableObject {
     @Published var logs: String = ""
     @Published var lastError: String?
 
+    @Published var updateCheck: UpdateCheck?
+    @Published var updateBannerDismissed = false
+    @Published var isCheckingUpdate = false
+    @Published var isStagingUpdate = false
+    @Published var confirmAppUpdate = false
+
     @Published var httpBridgeProcess: Process?
+
+    var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    }
 
     var isHttpBridgeRunning: Bool {
         httpBridgeProcess?.isRunning == true
@@ -91,6 +101,58 @@ final class AppState: ObservableObject {
         if out.exitCode == 0, let data = out.stdout.data(using: .utf8) {
             printerInfo = try? JSONDecoder().decode(PrinterListResult.self, from: data)
         }
+    }
+
+    func checkForUpdates(silent: Bool = false) async {
+        guard !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        defer { isCheckingUpdate = false }
+
+        let out = await ConduitCLI.run(arguments: ["update", "--check", "--json"])
+        guard out.exitCode == 0, let data = out.stdout.data(using: .utf8),
+              let check = try? JSONDecoder().decode(UpdateCheck.self, from: data)
+        else {
+            if !silent {
+                let msg = out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                lastError = msg.isEmpty ? "Failed checking for updates." : msg
+            }
+            return
+        }
+
+        updateCheck = check
+        if check.updateAvailable {
+            updateBannerDismissed = false
+            appendLog("[update] New version available: \(check.currentVersion) -> \(check.latestTag)\n")
+        } else if !silent {
+            appendLog("[update] PortConduit \(check.currentVersion) is up to date (latest: \(check.latestTag)).\n")
+        }
+    }
+
+    func installAppUpdate() async {
+        guard !isBusy, !isStagingUpdate else { return }
+        isStagingUpdate = true
+        isBusy = true
+        busyLabel = "Downloading & verifying update..."
+        lastError = nil
+        appendLog("\n$ portconduit update --stage --json\n")
+
+        let out = await ConduitCLI.run(arguments: ["update", "--stage", "--json"])
+        isStagingUpdate = false
+        isBusy = false
+        busyLabel = ""
+
+        guard out.exitCode == 0, let data = out.stdout.data(using: .utf8),
+              let staged = try? JSONDecoder().decode(StagedUpdate.self, from: data)
+        else {
+            let msg = out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            lastError = msg.isEmpty ? "Failed downloading update." : msg
+            appendLog("[update failed]\n")
+            return
+        }
+
+        appendLog("[update] Verified SHA-256 and code signature for \(staged.check.latestTag). Relaunching...\n")
+        ConduitCLI.installStagedUpdateAndRelaunch(staged)
+        NSApplication.shared.terminate(nil)
     }
 
     func runAction(label: String, arguments: [String]) async {
