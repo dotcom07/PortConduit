@@ -1,4 +1,9 @@
 const BUILTIN_HOST_SUFFIXES = [".ac.kr", ".go.kr", ".webminwon.com", ".certpia.com"];
+const IS_KO = typeof navigator !== "undefined" && String(navigator.language || "").toLowerCase().startsWith("ko");
+
+function t(en, ko) {
+  return IS_KO ? ko : en;
+}
 
 function isBuiltinSite(urlObj) {
   if (urlObj.protocol !== "https:") return false;
@@ -30,7 +35,7 @@ function renderModules(modules) {
     const badge = document.createElement("span");
     const installed = Boolean(mod.installed);
     badge.className = `badge ${installed ? "ok" : "pending"}`;
-    badge.textContent = installed ? "Ready" : "Setup Needed";
+    badge.textContent = installed ? t("Ready", "준비됨") : t("Setup Needed", "설치 필요");
 
     row.appendChild(name);
     row.appendChild(badge);
@@ -147,36 +152,71 @@ function updateStatus() {
 
     if (res.running && res.mode === "native") {
       dot.className = "dot ok";
-      statusText.textContent = "Connected via Chrome Native Messaging";
+      statusText.textContent = t(
+        "Connected via Chrome Native Messaging",
+        "PortConduit 앱과 정상 연결됨 (Native Messaging)"
+      );
       modeEl.textContent = "Native Messaging";
       help.style.display = "none";
     } else if (res.hostConnected && res.mode === "native") {
       dot.className = "dot warn";
       if (!res.wineInstalled) {
-        statusText.textContent = "Host connected. Install WineCX runtime in PortConduit.app first.";
-        modeEl.textContent = "Native (Wine needed)";
-        helpLabel.textContent = "Install WineCX runtime (or click Install in PortConduit.app):";
+        statusText.textContent = t(
+          "Host connected. Click 'Set Up Automatically' on the Home tab of PortConduit.app.",
+          "연결 완료! PortConduit 앱 홈 화면에서 '한 번에 준비하기'를 눌러주세요."
+        );
+        modeEl.textContent = t("Native (Setup needed)", "연결됨 (초기 설정 필요)");
+        helpLabel.textContent = t(
+          "Open PortConduit.app -> Home -> Set Up Automatically, or run:",
+          "PortConduit 앱 → 홈 → '한 번에 준비하기' 또는 CLI:"
+        );
         nativeCmd.textContent = "portconduit runtime install";
       } else {
-        statusText.textContent = "Host connected. Download the site's installer and set it up in PortConduit.";
-        modeEl.textContent = "Native (Module setup needed)";
-        helpLabel.textContent = "Open PortConduit.app -> Modules & Browser, or run:";
-        nativeCmd.textContent = "portconduit install ~/Downloads/<Installer>.exe";
+        const pendingMod = Array.isArray(res.modules)
+          ? res.modules.find((m) => !m.installed)
+          : null;
+        const installerName =
+          (pendingMod && pendingMod.installer_filename) || "<Installer>.exe";
+        statusText.textContent = t(
+          "Host connected. Download the site's installer, then click 'Install Automatically' in PortConduit.app.",
+          "연결 완료! 사이트에서 설치 파일을 내려받은 뒤 PortConduit 앱 홈에서 '한 번에 설치하기'를 눌러주세요."
+        );
+        modeEl.textContent = t("Native (App setup needed)", "연결됨 (앱 설치 필요)");
+        helpLabel.textContent = t(
+          "Open PortConduit.app -> Home (auto-detects ~/Downloads), or drop the .exe file:",
+          "PortConduit 앱 → 홈(다운로드 자동 감지 / 드래그 앤 드롭), 또는 CLI:"
+        );
+        nativeCmd.textContent = `portconduit install ~/Downloads/${installerName}`;
       }
       help.style.display = "block";
     } else if (res.running && res.mode === "http") {
       dot.className = "dot ok";
-      statusText.textContent = "Connected via localhost HTTP fallback";
+      statusText.textContent = t(
+        "Connected via localhost HTTP fallback",
+        "로컬 HTTP 브릿지로 연결됨"
+      );
       modeEl.textContent = "HTTP Fallback";
-      helpLabel.textContent = "Optional: register Native Messaging (zero background server):";
-      nativeCmd.textContent = `portconduit native-host install --extension-id ${extId}`;
+      helpLabel.textContent = t(
+        "Optional: register Native Messaging (no background server needed):",
+        "선택: Native Messaging 등록 (백그라운드 서버 불필요):"
+      );
+      nativeCmd.textContent = "portconduit native-host install";
       help.style.display = "block";
     } else {
       dot.className = "dot err";
-      statusText.textContent = "PortConduit native host is not registered yet.";
-      modeEl.textContent = "Disconnected";
-      helpLabel.textContent = "Paste this Extension ID into PortConduit.app, or run:";
-      nativeCmd.textContent = `portconduit native-host install --extension-id ${extId}`;
+      statusText.textContent = t(
+        "PortConduit native host is not registered yet.",
+        "PortConduit 앱과 아직 연결되지 않았습니다."
+      );
+      modeEl.textContent = t("Disconnected", "연결 안 됨");
+      helpLabel.textContent = t(
+        "Open PortConduit.app -> Home -> Set Up Automatically, or run:",
+        "PortConduit 앱 → 홈 → '한 번에 준비하기'를 누르거나 터미널에서 실행:"
+      );
+      nativeCmd.textContent =
+        extId === "ccocdilknjamilicicfelonicafkpjom"
+          ? "portconduit native-host install"
+          : `portconduit native-host install --extension-id ${extId}`;
       help.style.display = "block";
     }
 

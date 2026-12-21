@@ -118,7 +118,8 @@ pub fn is_partial_wine_prefix(prefix: &Path) -> bool {
 }
 
 /// Initializes a Wine prefix if `drive_c` does not yet exist, and recovers if
-/// an earlier `wineboot --init` left `drive_c/windows/system32` empty.
+/// an earlier `wineboot --init` failed (e.g. exit 53 `c0000135` during first-run
+/// macOS Gatekeeper/AMFI dylib scanning) or left `drive_c/windows/system32` empty.
 pub fn ensure_prefix(runtime: &WineRuntime, prefix: &Path) -> Result<(), String> {
     let drive_c_exists = prefix.join("drive_c").is_dir();
     if drive_c_exists && !is_partial_wine_prefix(prefix) {
@@ -138,26 +139,36 @@ pub fn ensure_prefix(runtime: &WineRuntime, prefix: &Path) -> Result<(), String>
     let status = cmd
         .status()
         .map_err(|e| format!("Failed to run wineboot: {e}"))?;
-    if !status.success() {
-        return Err(format!("wineboot failed ({status})"));
-    }
     wait_wineserver(runtime, prefix);
 
     // On first-ever launch of a freshly downloaded Wine runtime, macOS Gatekeeper/AMFI
-    // scanning can delay or interrupt `rundll32.exe` during `wineboot --init`, leaving
-    // `drive_c/windows/system32` empty while `.update-timestamp` is already written.
-    // Detect that state and run a single `wineboot --update` recovery pass.
-    if is_partial_wine_prefix(prefix) {
-        let _ = fs::remove_file(prefix.join(".update-timestamp"));
+    // scanning can delay or interrupt Wine startup (producing exit 53 `could not load
+    // kernel32.dll, status c0000135` or an empty `drive_c/windows/system32` while
+    // `.update-timestamp` is already written). Once macOS caches the scan, a single
+    // clean retry succeeds immediately.
+    if !status.success() || is_partial_wine_prefix(prefix) {
+        eprintln!(
+            "    First wineboot attempt did not complete ({status}); retrying prefix initialization..."
+        );
         kill_wineserver(runtime, prefix);
+        let _ = fs::remove_file(prefix.join(".update-timestamp"));
+
         let mut retry = Command::new(&runtime.wine_bin);
         configure_wine_cmd(&mut retry, prefix);
+        if prefix.join("drive_c").is_dir() && is_partial_wine_prefix(prefix) {
+            retry.args(["wineboot", "--update"]);
+        } else {
+            retry.args(["wineboot", "--init"]);
+        }
         let retry_status = retry
-            .args(["wineboot", "--update"])
             .status()
-            .map_err(|e| format!("Failed to run wineboot --update recovery: {e}"))?;
+            .map_err(|e| format!("Failed to run wineboot retry: {e}"))?;
         wait_wineserver(runtime, prefix);
-        if !retry_status.success() || is_partial_wine_prefix(prefix) {
+
+        if !retry_status.success() {
+            return Err(format!("wineboot failed after retry ({retry_status})"));
+        }
+        if is_partial_wine_prefix(prefix) {
             return Err(format!(
                 "Wine prefix initialization was incomplete (drive_c/windows/system32 is empty in {}). Please retry.",
                 prefix.display()
@@ -269,6 +280,52 @@ mod tests {
         // Once wine.inf populates system32, it is no longer partial.
         fs::write(base.join("drive_c/windows/system32/kernel32.dll"), b"mz").unwrap();
         assert!(!is_partial_wine_prefix(&base));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ensure_prefix_retries_after_first_run_exit_53() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base =
+            std::env::temp_dir().join(format!("portconduit-retry53-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let marker = base.join("attempted");
+        let fake_wine = base.join("wine");
+        let fake_wineserver = base.join("wineserver");
+        fs::write(
+            &fake_wine,
+            format!(
+                r#"#!/bin/sh
+if [ ! -f "{marker}" ]; then
+  touch "{marker}"
+  mkdir -p "$WINEPREFIX/drive_c/windows/system32"
+  echo "12345" > "$WINEPREFIX/.update-timestamp"
+  exit 53
+fi
+mkdir -p "$WINEPREFIX/drive_c/windows/system32"
+printf "mz" > "$WINEPREFIX/drive_c/windows/system32/kernel32.dll"
+exit 0
+"#,
+                marker = marker.display()
+            ),
+        )
+        .unwrap();
+        fs::write(&fake_wineserver, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&fake_wine, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&fake_wineserver, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let runtime = WineRuntime::from_wine_bin(fake_wine);
+        let prefix = base.join("pfx");
+        ensure_prefix(&runtime, &prefix).expect("retry should recover from exit 53");
+        assert!(
+            prefix
+                .join("drive_c/windows/system32/kernel32.dll")
+                .is_file()
+        );
 
         let _ = fs::remove_dir_all(&base);
     }

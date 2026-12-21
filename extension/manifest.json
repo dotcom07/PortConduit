@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PortConduit Bridge",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Routes supported website localhost helper calls to your local PortConduit macOS app via Chrome Native Messaging.",
   "icons": {
     "16": "icons/icon-16.png",
