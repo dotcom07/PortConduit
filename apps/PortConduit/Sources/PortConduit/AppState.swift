@@ -37,8 +37,8 @@ enum UIPrinterMode: String, CaseIterable, Identifiable {
         switch self {
         case .pdf: return lang.pick("PDF Auto-Save", "PDF 자동 저장")
         case .none: return lang.pick("No Printer", "프린터 없음")
-        case .tcp: return lang.pick("TCP 9100 (EXE Bridge)", "TCP 9100 (EXE 연동)")
-        case .cups: return lang.pick("macOS Physical Printer", "macOS 실제 프린터")
+        case .tcp: return lang.pick("TCP 9100 (Advanced)", "TCP 9100 (고급)")
+        case .cups: return lang.pick("Mac Printer", "실제 프린터")
         }
     }
 }

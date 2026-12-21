@@ -533,15 +533,16 @@ struct PrintersTabView: View {
     @State private var openAfterSave = true
     @State private var tcpTarget = "127.0.0.1:9100"
     @State private var selectedCupsPrinter = ""
+    @State private var showAdvancedPrinterOptions = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(state.t("Virtual PDF, Physical CUPS & TCP Printers", "가상 PDF · macOS 실제 프린터 · TCP 프린터"))
+                Text(state.t("PDF Auto-Save & Printers", "PDF 자동 저장 및 프린터"))
                     .font(.title2.bold())
                 Text(state.t(
-                    "Attach printing to any container without requiring external Windows virtual printer apps. PostScript output from Wine is converted directly to PDF via Ghostscript, sent to a macOS printer, or forwarded over TCP 9100 to another EXE.",
-                    "별도 Windows 가상 프린터 프로그램 없이 모든 컨테이너에 인쇄 기능을 붙일 수 있습니다. Wine에서 출력된 PostScript를 Ghostscript로 PDF 변환하거나, macOS 프린터 출력 또는 TCP 9100으로 다른 EXE에 전달합니다."
+                    "Save prints directly to PDF or send them to a printer connected to your Mac — no external Windows virtual printer app needed.",
+                    "별도 Windows 가상 프린터 없이 PDF로 자동 저장하거나, Mac에 연결된 실제 프린터로 바로 출력할 수 있습니다."
                 ))
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -556,8 +557,8 @@ struct PrintersTabView: View {
                                     .font(.headline)
                             }
                             Text(state.t(
-                                "macOS 14+ removed its built-in PostScript-to-PDF converter. Install Ghostscript (`gs`) once so PDF Auto-Save and macOS CUPS printing work.",
-                                "macOS 14 이상에서는 기본 PostScript→PDF 변환기가 제거되었습니다. PDF 자동 저장과 macOS 프린터 출력을 위해 Ghostscript(gs)를 한 번 설치해 주세요."
+                                "macOS 14+ removed its built-in PDF converter. Install Ghostscript once so PDF saving and printing work.",
+                                "macOS 14 이상에서는 기본 PDF 변환기가 제거되었습니다. PDF 저장과 프린터 출력을 위해 Ghostscript를 한 번 설치해 주세요."
                             ))
                             .font(.callout)
                             .foregroundStyle(.secondary)
@@ -640,7 +641,7 @@ struct PrintersTabView: View {
                     .padding(4)
                 }
 
-                GroupBox(state.t("1. Native PDF Auto-Save Printer (Recommended)", "1. PDF 자동 저장 프린터 (권장)")) {
+                GroupBox(state.t("1. PDF Auto-Save (Recommended)", "1. PDF 자동 저장 (권장)")) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(state.t("Save folder: \(pdfOutDir.path)", "저장 폴더: \(pdfOutDir.path)"))
@@ -665,8 +666,8 @@ struct PrintersTabView: View {
                             isOn: $openAfterSave
                         )
                         Button(state.t(
-                            "Install PDF Printer (HP Color LaserJet CP2025)",
-                            "PDF 프린터 등록 (HP Color LaserJet CP2025)"
+                            "Enable PDF Auto-Save",
+                            "PDF 자동 저장 등록"
                         )) {
                             let container = state.selectedPrinterContainer
                             let outPath = pdfOutDir.path
@@ -680,7 +681,7 @@ struct PrintersTabView: View {
                                 ]
                                 if openFlag { args.append("--open") }
                                 await state.runAction(
-                                    label: state.t("Installing PDF printer...", "PDF 프린터 등록 중..."),
+                                    label: state.t("Installing PDF printer...", "PDF 자동 저장 등록 중..."),
                                     arguments: args
                                 )
                             }
@@ -691,14 +692,14 @@ struct PrintersTabView: View {
                     .padding(6)
                 }
 
-                GroupBox(state.t("2. Physical macOS Printer (CUPS)", "2. macOS 실제 프린터 (CUPS)")) {
+                GroupBox(state.t("2. Printer", "2. 프린터")) {
                     HStack {
                         let cups = state.printerInfo?.resolvedCupsPrinters ?? []
                         if cups.isEmpty {
-                            Text(state.t("No macOS CUPS printers detected.", "감지된 macOS CUPS 프린터가 없습니다."))
+                            Text(state.t("No printers connected to this Mac.", "이 Mac에 연결된 프린터가 없습니다."))
                                 .foregroundStyle(.secondary)
                         } else {
-                            Picker(state.t("macOS Printer", "macOS 프린터"), selection: $selectedCupsPrinter) {
+                            Picker(state.t("Printer", "프린터"), selection: $selectedCupsPrinter) {
                                 ForEach(cups) { printer in
                                     Text(printer.displayName).tag(printer.name)
                                 }
@@ -708,13 +709,13 @@ struct PrintersTabView: View {
                                     selectedCupsPrinter = first.name
                                 }
                             }
-                            Button(state.t("Attach CUPS Printer", "CUPS 프린터 연결")) {
+                            Button(state.t("Connect Printer", "프린터 연결")) {
                                 let container = state.selectedPrinterContainer
                                 let target = selectedCupsPrinter.isEmpty ? (cups.first?.name ?? "") : selectedCupsPrinter
                                 guard !target.isEmpty else { return }
                                 Task {
                                     await state.runAction(
-                                        label: state.t("Attaching macOS printer...", "macOS 프린터 연결 중..."),
+                                        label: state.t("Connecting printer...", "프린터 연결 중..."),
                                         arguments: [
                                             "printer", "install",
                                             "--prefix", container,
@@ -731,7 +732,10 @@ struct PrintersTabView: View {
                     .padding(6)
                 }
 
-                GroupBox(state.t("3. EXE-to-EXE Raw TCP 9100 Printer (Optional)", "3. EXE 간 TCP 9100 프린터 연동 (선택)")) {
+                DisclosureGroup(
+                    state.t("Advanced: EXE-to-EXE TCP 9100 Bridge", "고급: EXE 간 TCP 9100 연동"),
+                    isExpanded: $showAdvancedPrinterOptions
+                ) {
                     HStack {
                         TextField("127.0.0.1:9100", text: $tcpTarget)
                             .textFieldStyle(.roundedBorder)
@@ -757,8 +761,9 @@ struct PrintersTabView: View {
                         }
                         .disabled(state.isBusy)
                     }
-                    .padding(6)
+                    .padding(.top, 6)
                 }
+                .font(.callout)
             }
             .padding(20)
         }
@@ -829,8 +834,8 @@ struct RuntimeTabView: View {
                 }
 
                 GroupBox(state.t(
-                    "2. Ghostscript PDF Engine (PDF Auto-Save & macOS CUPS Printing)",
-                    "2. Ghostscript PDF 엔진 (PDF 자동 저장 · macOS 프린터 출력)"
+                    "2. Ghostscript PDF Engine (PDF Auto-Save & Printing)",
+                    "2. Ghostscript PDF 엔진 (PDF 자동 저장 · 프린터 출력)"
                 )) {
                     VStack(alignment: .leading, spacing: 8) {
                         if let rt = state.runtime {
@@ -849,8 +854,8 @@ struct RuntimeTabView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             Text(state.t(
-                                "Converts Wine PostScript print output to PDF (~/Desktop/PortConduit_*.pdf) and feeds macOS CUPS printers on macOS 14+.",
-                                "Wine의 PostScript 인쇄 출력을 PDF(~/Desktop/PortConduit_*.pdf)로 변환하고, macOS 14 이상에서 실제 프린터 출력을 지원합니다."
+                                "Converts print output to PDF (~/Desktop/PortConduit_*.pdf) and enables printing on macOS 14+.",
+                                "인쇄 결과를 PDF(~/Desktop/PortConduit_*.pdf)로 변환하고, macOS 14 이상에서 실제 프린터 출력을 지원합니다."
                             ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
