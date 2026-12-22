@@ -41,3 +41,8 @@ target_dir = "sys32"
 kind = "regsvr32"
 dll = 'C:\windows\syswow64\WebSafer_Damon.OCX'
 verify_clsid = "C255D909-D01A-4E81-95F7-E47C03A9EDF9"
+
+[[patches]]
+kind = "reg-keys"
+key = 'HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements'
+values = { "Gulim" = "Apple SD Gothic Neo", "Dotum" = "Apple SD Gothic Neo", "Batang" = "Apple SD Gothic Neo", "Malgun Gothic" = "Apple SD Gothic Neo", "MS Shell Dlg" = "Apple SD Gothic Neo", "MS Shell Dlg 2" = "Apple SD Gothic Neo", "Tahoma" = "Apple SD Gothic Neo" }

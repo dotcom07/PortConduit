@@ -29,6 +29,43 @@ mkdir -p \
 
 cp "$SWIFT_BIN" "$APP_BUNDLE/Contents/MacOS/PortConduit"
 cp "$REPO_ROOT/target/release/portconduit" "$APP_BUNDLE/Contents/Helpers/portconduit"
+
+# Assemble a tiny LSBackgroundOnly + LSFileQuarantineEnabled=false helper bundle so
+# Chrome Native Messaging can hand off Wine launches via macOS LaunchServices without
+# inheriting Chrome's process-level file quarantine flag onto Wine/wineserver tmpmap files.
+RUNNER_BUNDLE="$APP_BUNDLE/Contents/Helpers/PortConduitRunner.app"
+mkdir -p "$RUNNER_BUNDLE/Contents/MacOS"
+cp "$REPO_ROOT/target/release/portconduit" "$RUNNER_BUNDLE/Contents/MacOS/PortConduitRunner"
+chmod +x "$RUNNER_BUNDLE/Contents/MacOS/PortConduitRunner"
+cat > "$RUNNER_BUNDLE/Contents/Info.plist" <<RUNNER_PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>PortConduitRunner</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.portconduit.PortConduitRunner</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>PortConduitRunner</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${APP_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSBackgroundOnly</key>
+    <true/>
+    <key>LSFileQuarantineEnabled</key>
+    <false/>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+</dict>
+</plist>
+RUNNER_PLIST
+
 cp "$APP_SRC/Resources/PortConduit.icns" "$APP_BUNDLE/Contents/Resources/PortConduit.icns"
 cp -R "$REPO_ROOT/extension" "$APP_BUNDLE/Contents/Resources/extension"
 for manifest in "$REPO_ROOT"/modules/*/module.toml; do
@@ -66,6 +103,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>LSFileQuarantineEnabled</key>
+    <false/>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -74,6 +113,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+codesign --force --sign - "$RUNNER_BUNDLE" >/dev/null 2>&1 || true
 codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
 echo "Built: $APP_BUNDLE"
 echo "Open with: open \"$APP_BUNDLE\""

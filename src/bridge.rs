@@ -1,13 +1,14 @@
 use crate::{manifest::ModuleManifest, prefix::spawn_exe, runtime::WineRuntime};
 use std::{
     collections::HashMap,
-    fs,
+    env, fs,
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
     path::PathBuf,
+    process::{Command, Stdio},
     sync::Arc,
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug, Clone)]
@@ -27,7 +28,23 @@ impl BridgeConfig {
         self.module.is_installed(&self.prefix)
     }
 
-    pub fn launch_with_param(&self, param: &str) -> Result<(), String> {
+    /// Resolves the bundled `PortConduitRunner.app` helper next to the `portconduit` CLI.
+    /// Launching Wine through this `LSFileQuarantineEnabled=false` LaunchServices bundle
+    /// prevents Chrome's process-level quarantine flag (`LSFileQuarantineEnabled=true`) from
+    /// propagating onto Wine/wineserver and triggering macOS Gatekeeper popups on Wine's
+    /// internal `tmpmap-*` executable mapping files.
+    fn find_runner_app() -> Option<PathBuf> {
+        let exe = env::current_exe().ok()?;
+        let exe_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        if exe_name == "PortConduitRunner" {
+            return None;
+        }
+        let candidate = exe.parent()?.join("PortConduitRunner.app");
+        candidate.is_dir().then_some(candidate)
+    }
+
+    /// Directly spawns the module executable via Wine in the current process context.
+    pub fn launch_direct_with_param(&self, param: &str) -> Result<(), String> {
         let exe = self.module.executable_path(&self.prefix);
         if !exe.is_file() {
             return Err(format!(
@@ -48,6 +65,72 @@ impl BridgeConfig {
             Some(&log_file),
         )?;
         Ok(())
+    }
+
+    pub fn launch_with_param(&self, param: &str) -> Result<(), String> {
+        let exe = self.module.executable_path(&self.prefix);
+        if !exe.is_file() {
+            return Err(format!(
+                "Executable not found at {}. Run `portconduit setup {}` first.",
+                exe.display(),
+                self.module.id
+            ));
+        }
+
+        if cfg!(target_os = "macos")
+            && let Some(runner_app) = Self::find_runner_app()
+        {
+            fs::create_dir_all(&self.state_dir).map_err(|e| {
+                format!(
+                    "Failed creating state dir {}: {e}",
+                    self.state_dir.display()
+                )
+            })?;
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let param_file = self.state_dir.join(format!(
+                ".launch_param_{}_{}.tmp",
+                std::process::id(),
+                nonce
+            ));
+            fs::write(&param_file, param)
+                .map_err(|e| format!("Failed writing launch param file: {e}"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&param_file, fs::Permissions::from_mode(0o600));
+            }
+
+            let status = Command::new("/usr/bin/open")
+                .args(["-n", "-g", "-a"])
+                .arg(&runner_app)
+                .args(["--args", "launch-bridge", "--module", &self.module.id])
+                .arg("--param-file")
+                .arg(&param_file)
+                .arg("--wine")
+                .arg(&self.runtime.wine_bin)
+                .arg("--prefix")
+                .arg(&self.prefix)
+                .arg("--state-dir")
+                .arg(&self.state_dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|e| format!("Failed invoking /usr/bin/open for PortConduitRunner: {e}"))?;
+
+            if status.success() {
+                return Ok(());
+            }
+            let _ = fs::remove_file(&param_file);
+            return Err(format!(
+                "PortConduitRunner LaunchServices handoff failed ({status})"
+            ));
+        }
+
+        self.launch_direct_with_param(param)
     }
 }
 

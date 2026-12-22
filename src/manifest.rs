@@ -300,8 +300,16 @@ pub fn discover_modules(modules_dir: Option<&Path>) -> Result<Vec<ModuleManifest
         .or_else(|| find_repo_root().map(|r| r.join("modules")))
         .or_else(|| {
             std::env::current_exe().ok().and_then(|exe| {
-                let bundled = exe.parent()?.parent()?.join("Resources/modules");
-                bundled.is_dir().then_some(bundled)
+                let mut cur = exe.parent();
+                for _ in 0..6 {
+                    let dir = cur?;
+                    let bundled = dir.join("Resources/modules");
+                    if bundled.is_dir() {
+                        return Some(bundled);
+                    }
+                    cur = dir.parent();
+                }
+                None
             })
         });
 
@@ -355,7 +363,7 @@ mod tests {
     fn parses_builtin_digitalzone_reportx_manifest() {
         let m = parse_manifest(BUILTIN_REPORTX_TOML).expect("valid reportx manifest");
         assert_eq!(m.id, "digitalzone-reportx");
-        assert_eq!(m.patches.len(), 3);
+        assert_eq!(m.patches.len(), 4);
         assert_eq!(m.bridge.as_ref().unwrap().protocol, "digitalzone-sso");
         assert_eq!(m.printer.as_ref().unwrap().recommended, "pdf");
     }

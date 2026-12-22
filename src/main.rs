@@ -722,6 +722,68 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
             serve_http(cfg)?;
             Ok(0)
         }
+        "launch-bridge" => {
+            let mut module_id = "digitalzone-reportx".to_string();
+            let mut param_file: Option<PathBuf> = None;
+            let mut wine_opt: Option<PathBuf> = None;
+            let mut prefix_opt: Option<PathBuf> = None;
+            let mut state_opt: Option<PathBuf> = None;
+
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--module" => module_id = take_opt(args, &mut i, "--module")?,
+                    "--param-file" => {
+                        param_file = Some(PathBuf::from(take_opt(args, &mut i, "--param-file")?))
+                    }
+                    "--wine" => wine_opt = Some(PathBuf::from(take_opt(args, &mut i, "--wine")?)),
+                    "--prefix" => {
+                        prefix_opt = Some(resolve_prefix_arg(&take_opt(args, &mut i, "--prefix")?))
+                    }
+                    "--state-dir" => {
+                        state_opt = Some(PathBuf::from(take_opt(args, &mut i, "--state-dir")?))
+                    }
+                    other if other.starts_with("-psn_") => {}
+                    other => return Err(format!("Unknown option: {other}")),
+                }
+                i += 1;
+            }
+
+            let pfile =
+                param_file.ok_or_else(|| "Missing --param-file for launch-bridge".to_string())?;
+            let param = std::fs::read_to_string(&pfile).map_err(|e| {
+                format!("Failed reading launch param file {}: {e}", pfile.display())
+            })?;
+            let _ = std::fs::remove_file(&pfile);
+
+            let module = load_module(&module_id, None)?;
+            let runtime = detect_wine(wine_opt.as_deref())?;
+            let prefix = prefix_opt.unwrap_or_else(|| default_prefix_for(&module.id));
+            let state_dir = state_opt.unwrap_or_else(default_state_root);
+            let port = module
+                .bridge
+                .as_ref()
+                .map(|b| b.default_port)
+                .unwrap_or(65432);
+            let sso_etc_code = module
+                .bridge
+                .as_ref()
+                .map(|b| b.sso_etc_status)
+                .unwrap_or(401);
+
+            let cfg = BridgeConfig {
+                host: "127.0.0.1".into(),
+                port,
+                runtime,
+                prefix,
+                state_dir,
+                module,
+                sso_etc_code,
+                debug: false,
+            };
+            cfg.launch_direct_with_param(&param)?;
+            Ok(0)
+        }
         "native-host" => match args.get(1).map(String::as_str) {
             Some("install") => {
                 let mut ext_ids = Vec::new();
