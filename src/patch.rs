@@ -326,6 +326,9 @@ fn run_installer(
 
                 let mut cmd = Command::new(&runtime.wine_bin);
                 configure_wine_cmd(&mut cmd, prefix);
+                // Force en_US.UTF-8 for 32-bit Inno Setup stubs: running under LANG=ko_KR.UTF-8
+                // triggers a deterministic page fault at 004061F2 in ICT_REPORTX_SETUP.exe.
+                cmd.env("LANG", "en_US.UTF-8").env("LC_ALL", "en_US.UTF-8");
                 cmd.arg(format!(r"C:\temp\{staged_name}"));
                 match mode {
                     InstallMode::Silent => {

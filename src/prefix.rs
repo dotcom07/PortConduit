@@ -78,7 +78,7 @@ pub fn configure_wine_cmd(cmd: &mut Command, prefix: &Path) {
         cmd.env("WINEDEBUG", "-all");
     }
     if std::env::var_os("LANG").is_none() {
-        cmd.env("LANG", "ko_KR.UTF-8");
+        cmd.env("LANG", "en_US.UTF-8");
     }
 }
 
