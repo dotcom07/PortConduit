@@ -314,59 +314,78 @@ fn run_installer(
                 .map_err(|e| format!("Failed staging installer: {e}"))?;
             let setup_log = temp_dir.join("setup.log");
             let stderr_log = temp_dir.join("installer_stderr.log");
-
-            let mut cmd = Command::new(&runtime.wine_bin);
-            configure_wine_cmd(&mut cmd, prefix);
-            cmd.arg(format!(r"C:\temp\{staged_name}"));
-            match mode {
-                InstallMode::Silent => {
-                    cmd.args([
-                        "/VERYSILENT",
-                        "/SUPPRESSMSGBOXES",
-                        "/NORESTART",
-                        r"/LOG=C:\temp\setup.log",
-                    ]);
-                }
-                InstallMode::Interactive => {
-                    // Show the real Windows installer wizard while still writing setup.log so we can
-                    // cleanly stop hanging post-install helper drivers (e.g. ImageSaferInstaller).
-                    cmd.args(["/NORESTART", r"/LOG=C:\temp\setup.log"]);
-                }
-            }
-            cmd.args(&spec.args);
-
-            cmd.stdin(Stdio::null()).stdout(Stdio::null());
-            if let Ok(err_file) = fs::File::create(&stderr_log) {
-                cmd.stderr(Stdio::from(err_file));
-            } else {
-                cmd.stderr(Stdio::null());
-            }
-
-            let mut child = cmd
-                .spawn()
-                .map_err(|e| format!("Failed starting installer: {e}"))?;
-
-            let max_wait_secs = match mode {
-                InstallMode::Interactive => 600,
-                InstallMode::Silent => 120,
+            let max_attempts = match mode {
+                InstallMode::Silent => 2,
+                InstallMode::Interactive => 1,
             };
             let mut marker_seen = false;
-            for _ in 0..max_wait_secs {
-                if let Some(marker) = &spec.stop_log_marker
-                    && let Ok(txt) = fs::read_to_string(&setup_log)
-                    && txt.contains(marker.as_str())
-                {
-                    marker_seen = true;
+
+            for attempt in 1..=max_attempts {
+                let _ = fs::remove_file(&setup_log);
+                let _ = fs::remove_file(&stderr_log);
+
+                let mut cmd = Command::new(&runtime.wine_bin);
+                configure_wine_cmd(&mut cmd, prefix);
+                cmd.arg(format!(r"C:\temp\{staged_name}"));
+                match mode {
+                    InstallMode::Silent => {
+                        cmd.args([
+                            "/VERYSILENT",
+                            "/SUPPRESSMSGBOXES",
+                            "/NORESTART",
+                            r"/LOG=C:\temp\setup.log",
+                        ]);
+                    }
+                    InstallMode::Interactive => {
+                        // Show the real Windows installer wizard while still writing setup.log so we can
+                        // cleanly stop hanging post-install helper drivers (e.g. ImageSaferInstaller).
+                        cmd.args(["/NORESTART", r"/LOG=C:\temp\setup.log"]);
+                    }
+                }
+                cmd.args(&spec.args);
+
+                cmd.stdin(Stdio::null()).stdout(Stdio::null());
+                if let Ok(err_file) = fs::File::create(&stderr_log) {
+                    cmd.stderr(Stdio::from(err_file));
+                } else {
+                    cmd.stderr(Stdio::null());
+                }
+
+                let mut child = cmd
+                    .spawn()
+                    .map_err(|e| format!("Failed starting installer: {e}"))?;
+
+                let max_wait_secs = match mode {
+                    InstallMode::Interactive => 600,
+                    InstallMode::Silent => 120,
+                };
+                marker_seen = false;
+                for _ in 0..max_wait_secs {
+                    if let Some(marker) = &spec.stop_log_marker
+                        && let Ok(txt) = fs::read_to_string(&setup_log)
+                        && txt.contains(marker.as_str())
+                    {
+                        marker_seen = true;
+                        break;
+                    }
+                    if let Ok(Some(_)) = child.try_wait() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                kill_wineserver(runtime, prefix);
+
+                if manifest.is_installed(prefix) {
                     break;
                 }
-                if let Ok(Some(_)) = child.try_wait() {
-                    break;
+                if attempt < max_attempts {
+                    eprintln!(
+                        "    Installer attempt {attempt} did not complete (marker_seen={marker_seen}); retrying once..."
+                    );
                 }
-                thread::sleep(Duration::from_secs(1));
             }
-            let _ = child.kill();
-            let _ = child.wait();
-            kill_wineserver(runtime, prefix);
 
             if !manifest.is_installed(prefix) {
                 let mut detail = String::new();
